@@ -363,6 +363,8 @@ namespace LuguanWang.Ui.Match
         public void Start()
         {
             BuildTray();
+            // Keep the main actions discoverable while the reader is attaching to Hearthstone.
+            RebuildStats(null);
             _follow.Start();
             if (IdleShotPath != null)
             {
@@ -472,6 +474,7 @@ namespace LuguanWang.Ui.Match
             idleItem.CheckedChanged += (s, e) => Idle = idleItem.Checked;
             menu.Items.Add(idleItem);
             menu.Items.Add("打开图鉴", null, (s, e) => OpenCodex());
+            menu.Items.Add("我的战绩", null, (s, e) => StatsWindow.ShowFor(_panel));
             menu.Items.Add("设置", null, (s, e) => SettingsWindow.ShowFor(_panel));
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add("退出悬浮块", null, (s, e) => System.Windows.Application.Current.Shutdown());
@@ -702,27 +705,26 @@ namespace LuguanWang.Ui.Match
         /// that answer "what should I buy" jump into the codex drawer that would answer it.</summary>
         private void RebuildStats(MatchState m)
         {
-            if (m is not { Live: true } live)
-            {
-                _stats.SetBody(null);
-                return;
-            }
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            if (live.Turn > 0)
-                row.Children.Add(Chip($"第 {live.Turn} 回合 · {(live.Combat ? "战斗" : "招募")}" + (live.Duos ? " · 双打" : ""), null));
-            if (live.SpellAttack != 0 || live.SpellHealth != 0)
-                row.Children.Add(Chip($"法强 +{live.SpellAttack}/+{live.SpellHealth}", () => OpenCodex("tavernspell")));
-            if (live.GemAttack != 0 || live.GemHealth != 0)
-                row.Children.Add(Chip($"宝石 +{live.GemAttack}/+{live.GemHealth}", () => OpenCodex("Quilboar", tribe: true)));
-            if (live.ElementalAttack != 0 || live.ElementalHealth != 0)
-                row.Children.Add(Chip($"元素 +{live.ElementalAttack}/+{live.ElementalHealth}", () => OpenCodex("Elemental", tribe: true)));
-            if (live.GoldNextTurn != 0)
-                row.Children.Add(Chip("下回合 +" + live.GoldNextTurn + " 金", null));
-            if (live.Gold > 0)
-                row.Children.Add(Chip(live.Gold + "/" + (live.MaxGold > 0 ? live.MaxGold : 10) + " 金", null));
+            if (m is { Live: true } live)
+            {
+                if (live.Turn > 0)
+                    row.Children.Add(Chip($"第 {live.Turn} 回合 · {(live.Combat ? "战斗" : "招募")}" + (live.Duos ? " · 双打" : ""), null));
+                if (live.SpellAttack != 0 || live.SpellHealth != 0)
+                    row.Children.Add(Chip($"法强 +{live.SpellAttack}/+{live.SpellHealth}", () => OpenCodex("tavernspell")));
+                if (live.GemAttack != 0 || live.GemHealth != 0)
+                    row.Children.Add(Chip($"宝石 +{live.GemAttack}/+{live.GemHealth}", () => OpenCodex("Quilboar", tribe: true)));
+                if (live.ElementalAttack != 0 || live.ElementalHealth != 0)
+                    row.Children.Add(Chip($"元素 +{live.ElementalAttack}/+{live.ElementalHealth}", () => OpenCodex("Elemental", tribe: true)));
+                if (live.GoldNextTurn != 0)
+                    row.Children.Add(Chip("下回合 +" + live.GoldNextTurn + " 金", null));
+                if (live.Gold > 0)
+                    row.Children.Add(Chip(live.Gold + "/" + (live.MaxGold > 0 ? live.MaxGold : 10) + " 金", null));
+            }
+            row.Children.Add(Chip("我的战绩", () => StatsWindow.ShowFor(_panel)));
             // Keep the only disconnect control at the far right of the bottom-right block.
             row.Children.Add(Chip("一键拔线", DisconnectHearthstone));
-            _stats.SetBody(row.Children.Count > 0 ? row : null);
+            _stats.SetBody(row);
         }
 
         /// <summary>Drop one established TCP connection owned by the Hearthstone process. The
@@ -929,7 +931,17 @@ namespace LuguanWang.Ui.Match
             _rectValid = true;
 
             IntPtr fg = Native.GetForegroundWindow();
-            bool ours = fg == _game || fg == _codex.Handle || _blocks.Any(b => fg == b.Handle);
+            // Hearthstone often puts focus on a child/render window rather than the top-level
+            // handle selected by GameLocator. Compare process ids as well, otherwise the HUD
+            // disappears even while the game is visibly in front.
+            bool gameForeground = fg == _game;
+            if (!gameForeground && fg != IntPtr.Zero && _game != IntPtr.Zero)
+            {
+                Native.GetWindowThreadProcessId(fg, out uint fgPid);
+                Native.GetWindowThreadProcessId(_game, out uint gamePid);
+                gameForeground = fgPid != 0 && fgPid == gamePid;
+            }
+            bool ours = gameForeground || fg == _codex.Handle || _blocks.Any(b => fg == b.Handle);
 
             if (!ours)
             {
