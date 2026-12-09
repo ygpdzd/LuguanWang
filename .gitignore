@@ -6,3 +6,4 @@ shots/
 *.suo
 .vs/
 publish/
+*.zip
