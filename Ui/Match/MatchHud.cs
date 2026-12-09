@@ -9,6 +9,8 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
+using System.Threading;
+using System.Threading.Tasks;
 using LuguanWang.Art;
 using LuguanWang.Data;
 using LuguanWang.Game;
@@ -259,10 +261,14 @@ namespace LuguanWang.Ui.Match
         public void PinTo(double gx, double gy, double gw, double gh,
             (double Left, double Top, double W, double H) pill = default, bool coverPill = false)
         {
-            double w = Math.Clamp(gw * 0.20, 280, 420);
+            // The game's right side is a narrow empty column. Keep the codex at that column's
+            // intended width instead of letting it grow with a wide desktop or a 4K client.
+            double w = Math.Min(300, Math.Max(1, gw));
             Width = w;
+            // Always use the game/client right edge. The pill can be dragged, but the expanded
+            // codex should still snap back to the edge automatically.
+            Left = gx + gw - w;
             bool p = pill.W > 10 && pill.H > 10;
-            Left = p ? pill.Left + pill.W - w : gx + gw - w - 8;
             Top = p ? (coverPill ? pill.Top : pill.Top + pill.H) : gy + 44;
             Height = Math.Max(240, gy + gh - Top);
             if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
@@ -296,6 +302,8 @@ namespace LuguanWang.Ui.Match
         private IntPtr _game;
         private double _rectX, _rectY, _rectW, _rectH;   // the game rect, remembered for the codex pin
         private bool _rectValid;
+        private int _disconnecting;
+        private const int DisconnectDelaySeconds = 1;
 
         /// <summary>True while a synthetic match drives the codex (--fake-match): the live
         /// reader's reports are ignored, and the blocks stay out of the way.</summary>
@@ -712,7 +720,40 @@ namespace LuguanWang.Ui.Match
                 row.Children.Add(Chip("下回合 +" + live.GoldNextTurn + " 金", null));
             if (live.Gold > 0)
                 row.Children.Add(Chip(live.Gold + "/" + (live.MaxGold > 0 ? live.MaxGold : 10) + " 金", null));
+            // Keep the only disconnect control at the far right of the bottom-right block.
+            row.Children.Add(Chip("一键拔线", DisconnectHearthstone));
             _stats.SetBody(row.Children.Count > 0 ? row : null);
+        }
+
+        /// <summary>Drop one established TCP connection owned by the Hearthstone process. The
+        /// operation runs off the WPF thread because the native TCP table can briefly block while
+        /// the game is changing connections. It never disables an adapter or touches other apps.</summary>
+        private async void DisconnectHearthstone()
+        {
+            if (Interlocked.Exchange(ref _disconnecting, 1) != 0) return;
+            try
+            {
+                _tray?.ShowBalloonTip(1500, "炉管王", "拔线中…", System.Windows.Forms.ToolTipIcon.Info);
+                // HDT waits briefly before deleting the TCP row so the current game action can
+                // settle; keep the same timing for the in-game button.
+                await Task.Delay(TimeSpan.FromSeconds(DisconnectDelaySeconds));
+                var result = await Task.Run(() => HearthstoneDisconnect.Disconnect());
+                string text = result.Success
+                    ? "已断开炉石连接" + (string.IsNullOrEmpty(result.Message) ? "" : "（" + result.Message + "）")
+                    : result.Message;
+                _tray?.ShowBalloonTip(2500, result.Success ? "炉管王" : "拔线失败", text,
+                    result.Success ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Error);
+                LuguanWang.Diag.Log.Write(result.Success ? "hearthstone disconnect: " + text : "hearthstone disconnect failed: " + text);
+            }
+            catch (Exception ex)
+            {
+                _tray?.ShowBalloonTip(2500, "拔线失败", ex.Message, System.Windows.Forms.ToolTipIcon.Error);
+                LuguanWang.Diag.Log.Write("hearthstone disconnect exception: " + ex);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _disconnecting, 0);
+            }
         }
 
         private static FrameworkElement Chip(string text, Action onClick)
