@@ -65,9 +65,23 @@ namespace LuguanWang.Game
         // ── the lobby ───────────────────────────────────────────────────────────────────────────
         public readonly List<PlayerInfo> Players = new List<PlayerInfo>();
         public int OpponentPlayerId;
+        /// <summary>The seat the local player reads its counters from — the controller id every
+        /// zone check compares against (hand, play).</summary>
+        public int LocalPlayerId;
         /// <summary>Per player id, the board they last brought to a fight against us. Only players
         /// who have actually fought appear; a fresh lobby has none.</summary>
         public readonly Dictionary<int, List<MinionInfo>> LastBoards = new Dictionary<int, List<MinionInfo>>();
+
+        /// <summary>One card in the local player's hand, for the play log's per-turn diff.</summary>
+        public sealed class HandCard
+        {
+            public int EntityId;
+            public string CardId;
+            public int Cost;
+        }
+        /// <summary>The local player's hand as this walk saw it. Minions and spells only —
+        /// enchantments and helpers never survive the entity walk's classification.</summary>
+        public readonly List<HandCard> Hand = new List<HandCard>();
 
         /// <summary>What decides whether the wall is rebuilt: only the lobby's types reach it.</summary>
         public string WallKey() => Live ? "w" + string.Join(",", Available) : "";
@@ -128,13 +142,14 @@ namespace LuguanWang.Game
             TagNextOpponent = 1360,        // on the local Player: the fight ahead
             TagNextOpponentMate = 2988;    // …and in duos, the teammate that fights too
         private const int CardTypeGame = 1, CardTypePlayer = 2, CardTypeHero = 3,
-            CardTypeMinion = 4, CardTypeEnchantment = 6, CardTypeHoverTarget = 22;
-        private const int ZonePlay = 1, SideFriendly = 1;
+            CardTypeMinion = 4, CardTypeSpell = 5, CardTypeEnchantment = 6, CardTypeHoverTarget = 22;
+        private const int ZonePlay = 1, ZoneHand = 3, SideFriendly = 1;
         // The local player's counters, from the old toolkit's MatchEffects (its tag ids, verified live there).
         private const int SpellAttack = 3989, SpellHealth = 3990;
         private const int GemAttack = 1844, GemHealth = 2827;
         private const int ElementalAttack = 4002, ElementalHealth = 4001;
         private const int TagResources = 26, TagMaxGold = 3148, TagGoldNextTurn = 4286;
+        // TagResources (26) is also COST on a card entity — the play log reads it as such.
 
         private readonly Action<string> _log;
         private Mem _mem;
@@ -276,6 +291,7 @@ namespace LuguanWang.Game
                         bool isLocal = local != 0 && (m.M.I32(local) & 0xFF) != 0;
                         if (isLocal)
                         {
+                            state.LocalPlayerId = kv.Key;
                             if (tags.TryGetValue(TagNextOpponent, out int nx) && nx > 0) nextOpponent = nx;
                             if (tags.TryGetValue(TagNextOpponentMate, out int nxm) && nxm > 0) nextOpponentMate = nxm;
                             tags.TryGetValue(SpellAttack, out state.SpellAttack);
@@ -312,6 +328,7 @@ namespace LuguanWang.Game
 
                         heroes = SeatsFromEntities(m, state);
                         CaptureBoards(state, setup);
+                        CaptureHand(state);
                         // Every state carries the boards fought so far, not just this walk's: the
                         // strip shows "last time" between fights too, when nothing is being captured.
                         foreach (var kv in _boards)
@@ -519,6 +536,31 @@ namespace LuguanWang.Game
             }
         }
 
+        /// <summary>The local player's hand this walk: minions and spells in the hand zone that
+        /// the local seat controls. Fresh every walk — the play log diffs consecutive copies to
+        /// tell what left the hand during a shop turn.</summary>
+        private void CaptureHand(MatchState state)
+        {
+            state.Hand.Clear();
+            int me = state.LocalPlayerId;
+            if (me == 0) return;
+            foreach (var kv in _entities)
+            {
+                var e = kv.Value;
+                if (e.Skip || e.CardId == null) continue;
+                var tags = Tags(_mono, e.Obj);
+                if (!tags.TryGetValue(TagCardType, out int type) || (type != CardTypeMinion && type != CardTypeSpell)) continue;
+                if (!tags.TryGetValue(TagZone, out int zone) || zone != ZoneHand) continue;
+                if (!tags.TryGetValue(TagController, out int ctrl) || ctrl != me) continue;
+                state.Hand.Add(new MatchState.HandCard
+                {
+                    EntityId = kv.Key,
+                    CardId = e.CardId,
+                    Cost = tags.TryGetValue(TagResources, out int cost) ? cost : 0
+                });
+            }
+        }
+
         /// <summary>The lobby seats, read off the hero entities — m_playerMap cannot be trusted for
         /// this (observed live: two entries in a lobby of eight). Every hero in play carries the
         /// seat it belongs to (PLAYER_ID), its standings place, its tavern tier and, in duos, its
@@ -622,6 +664,7 @@ namespace LuguanWang.Game
     internal sealed class MatchWatcher : IDisposable
     {
         private readonly MatchReader _reader;
+        private readonly PlayRecorder _recorder;
         private readonly Action<MatchState> _publish;
         private readonly Action<string> _log;
         private Timer _timer;
@@ -633,6 +676,7 @@ namespace LuguanWang.Game
             _publish = publish;
             _log = log;
             _reader = new MatchReader(log);
+            _recorder = new PlayRecorder(log);
         }
 
         public void Start()
@@ -647,6 +691,9 @@ namespace LuguanWang.Game
             try
             {
                 MatchState state = _reader.Read();
+                // The recorder eats every poll, throttled or not: a hand diff between two publishes
+                // is exactly the play it exists to catch.
+                _recorder?.Feed(state);
                 string key = state == null ? "" : state.WallKey() + "#" + state.HeaderKey();
                 if (key != _lastKey)
                 {

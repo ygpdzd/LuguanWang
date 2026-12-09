@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using LuguanWang.Art;
 using LuguanWang.Data;
 using LuguanWang.Diag;
+using LuguanWang.Game;
 using LuguanWang.Ui;
 using LuguanWang.Ui.Codex;
 using LuguanWang.Ui.Match;
@@ -50,6 +51,7 @@ namespace LuguanWang
                     case "--codex": break;   // handled below, with the bare exe too
                     case "--shot": return Shooter.Run(args);
                     case "--preview": return RunPreview();
+                    case "--playlog-test": return RunPlayLogTest();
                     case "--help":
                     case "-h":
                         Console.WriteLine("LuguanWang [--codex | --preview | --shot <file.png> [w] [h]]");
@@ -110,6 +112,56 @@ namespace LuguanWang
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             app.Run(new PreviewWindow());
+            return 0;
+        }
+
+        /// <summary>Feed the play recorder a synthetic game — buy into hand, play cards out over
+        /// two shop turns, finish second — and print the file it wrote. No Hearthstone needed.</summary>
+        private static int RunPlayLogTest()
+        {
+            var recorder = new Game.PlayRecorder(Console.WriteLine);
+
+            MatchState Live(int turn, bool combat)
+            {
+                var s = new LuguanWang.Game.MatchState { Live = true, Turn = turn, Combat = combat, Duos = false };
+                s.Players.Add(new Game.PlayerInfo { Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 0, Tier = turn });
+                return s;
+            }
+
+            void Hand(MatchState s, params (int Id, string Card, int Cost)[] cards)
+            {
+                foreach (var c in cards)
+                    s.Hand.Add(new LuguanWang.Game.MatchState.HandCard { EntityId = c.Id, CardId = c.Card, Cost = c.Cost });
+            }
+
+            var t1 = Live(1, false);
+            Hand(t1, (11, "BGS_001", 1), (12, "BGS_002", 2), (13, "BGS_003", 3), (14, "BGS_004", 4));
+            recorder.Feed(t1);
+
+            // two left the hand during the same shop turn — the play
+            var t1b = Live(1, false);
+            Hand(t1b, (12, "BGS_002", 2), (14, "BGS_004", 4));
+            recorder.Feed(t1b);
+
+            // the fight, then a second shop turn where one more goes out
+            recorder.Feed(Live(1, true));
+            var t2 = Live(2, false);
+            Hand(t2, (12, "BGS_002", 2), (15, "BGS_005", 5));
+            recorder.Feed(t2);
+
+            // game over: second place
+            var over = new LuguanWang.Game.MatchState { Live = true, Turn = 2, Combat = false };
+            over.Players.Add(new Game.PlayerInfo { Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 2, Tier = 3 });
+            recorder.Feed(over);
+            recorder.Feed(null);   // client closed / back to menu: writes the final file
+
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "LuguanWang", "games");
+            var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json") : Array.Empty<string>();
+            if (files.Length == 0) { Console.WriteLine("playlog test: no file written"); return 1; }
+            string last = files[files.Length - 1];
+            Console.WriteLine("playlog test: " + last);
+            Console.WriteLine(File.ReadAllText(last));
             return 0;
         }
 

@@ -1,15 +1,18 @@
-# 炉管王（新底座）
+# 炉管王
 
-游戏内叠加层工具的新起点：**.NET 9 + WPF，无 HDT、无 net472**。唯一的第三方包是
+炉石传说酒馆战棋的游戏内悬浮图鉴：**.NET 9 + WPF，无 HDT、无 net472**。唯一的第三方包是
 `SixLabors.ImageSharp`——WPF 不能解 WebP，而卡图只有 WebP。
+
+透明穿透窗跟随游戏窗口，图鉴挂在上面：十三类卡牌互斥分区、五维筛选、卡图墙；对局中自动读出
+回合、可用种族、对手与队友，黑暗之赐页跟着回合走。底座处理所有难且容易做错的部分：逐像素
+DPI 对齐、全局热键、托盘、离屏截图。
 
 > **来源与许可**：本项目的内存读取层（`Game/Mem.cs`、`Game/Mono.cs`，以及在其上改写的
 > `Game/MatchReader.cs`）源自 [RTantrumR/Tantrums-Battlegrounds-Toolkit](https://github.com/RTantrumR/Tantrums-Battlegrounds-Toolkit)
 > 的 MemSpike 模块。该项目以 **GPL v3** 授权，因此本项目同样以 **GPL v3** 发布（见 LICENSE）。
 > 图鉴、悬浮底座及其余部分是独立重写。
 
-这一版只做“底座”——所有难且容易做错的部分：透明穿透窗、逐像素 DPI 对齐、跟随游戏窗口、
-全局热键、托盘、离屏截图。面板里放的是示例数据，用来证明这块画布是通的。
+这一版把图鉴做完整了，统计还在路上（见文末「计划中」）。
 
 ```
 LuguanWang/
@@ -57,7 +60,12 @@ LuguanWang/
 
 **跟随 150ms 一次，不做逐帧循环。** 空闲的叠加层应该是 0% CPU：没有动画就没有重绘。
 
-## 用法
+## 下载运行（不想编译的话）
+
+到 [Releases](https://github.com/ygpdzd/LuguanWang/releases/latest) 下载 `LuguanWang-vX.Y.Z-win-x64.zip`，
+解压到任意目录，双击 `LuguanWang.exe`。自包含运行时，**不需要安装 .NET**；Windows 10/11 x64。
+
+## 用法（源码）
 
 ```powershell
 dotnet build -c Release
@@ -158,7 +166,7 @@ dotnet build -c Release
 数据是随 exe 的 `data/cards.json`（中文快照，patch 37.2.1，1484 张，加载 ~50ms）；黑暗之赐的
 「适用随从」说明在 `data/dark-gifts.zh.json`（47 条，按卡名匹配，名字拼写不一致的那一条按规则文本
 兜底），等级徽章在 `data/tiers/`，种族图标在 `data/tribes/`。
-卡图默认读旧工具的 `旧版工具的 %APPDATA% 缓存目录（art-cache）`（`--art <目录>` 可改）。
+卡图默认读 `%APPDATA%\LuguanWang\art-cache`（迁移自旧工具缓存，`--art <目录>` 可改）。
 
 ```
 LuguanWang.exe --codex
@@ -245,3 +253,8 @@ GPL-3.0）；`--fake-match <回合>` 加 `--banned <种族>` 可以在不开游�
 
 - 卡面点击还没有详情页；图鉴还没挂到托盘/热键，目前是独立模式（`--codex`）。
 - `畸变` 只有 31 条：中文快照是当前赛季口径，历史畸变不在里面。
+
+## 计划中：对局统计分析
+
+每局每回合记录打出的牌，攒够数据后做卡牌出场率 / 平均名次 / 胜率贡献。路径：对局结束时把
+本局的「回合 → 打出的卡」时间线落盘到 `%APPDATA%\LuguanWang\games\`，跨局汇总出统计。
