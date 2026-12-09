@@ -34,6 +34,9 @@ namespace LuguanWang.Data
         /// separated list of dimension keys. Any key left out is appended in its default spot.</summary>
         public static string FilterOrder = "keyword,tribe,turn";
 
+        /// <summary>数据共建：局终把对局记录推送到云端、绑在登录账号下。默认关——不开就纯本地。</summary>
+        public static bool ShareData;
+
         private static readonly string Path =
             System.IO.Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -80,6 +83,9 @@ namespace LuguanWang.Data
                     string order = fo.GetString();
                     if (FilterOrderValid(order)) FilterOrder = order;
                 }
+                if (doc.RootElement.TryGetProperty("shareData", out var sd)
+                    && (sd.ValueKind == JsonValueKind.True || sd.ValueKind == JsonValueKind.False))
+                    ShareData = sd.GetBoolean();
             }
             catch { /* a corrupt file is a file without opinions */ }
         }
@@ -96,7 +102,8 @@ namespace LuguanWang.Data
                     tier = LastTier,
                     columnsMinion = ColumnsMinion,
                     columnsSpell = ColumnsSpell,
-                    filterOrder = FilterOrder
+                    filterOrder = FilterOrder,
+                    shareData = ShareData
                 });
                 File.WriteAllText(Path, json);
             }

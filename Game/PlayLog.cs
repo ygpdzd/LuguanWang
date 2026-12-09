@@ -218,6 +218,7 @@ namespace LuguanWang.Game
                 };
                 File.WriteAllText(FilePath(), JsonSerializer.Serialize(doc,
                     new JsonSerializerOptions { WriteIndented = true }));
+                if (final) Cloud.CloudSync.EnqueueGame(FilePath());   // 数据共建：终局入队上传
             }
             catch (Exception e)
             {

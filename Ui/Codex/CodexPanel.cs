@@ -176,6 +176,8 @@ namespace LuguanWang.Ui.Codex
             _minTile = compact ? 100 : MinTile;   // the narrow strip fits four columns, not two
             Gap = compact ? 6 : 10;
             CodexSettings.Load();
+            Cloud.CloudSync.Enabled = CodexSettings.ShareData;   // 数据共建：先读开关再读会话/补传
+            Cloud.CloudSync.Load();
             _view = CodexSettings.View;
 
             // Chinese golden renders, warmed for the whole file once at startup: the 金色 pane

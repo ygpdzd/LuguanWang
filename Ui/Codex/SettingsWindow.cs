@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using LuguanWang.Cloud;
 using LuguanWang.Data;
 
 namespace LuguanWang.Ui.Codex
@@ -67,7 +68,56 @@ namespace LuguanWang.Ui.Codex
             rows.Children.Add(ChoicesRow("法术每行", PerRow(),
                 CodexSettings.ColumnsSpell, value => _panel.ApplyColumns(CodexSettings.ColumnsMinion, value)));
             rows.Children.Add(OrderRow());
+            rows.Children.Add(CloudRow());
             Content = rows;
+        }
+
+        /// <summary>数据共建：一个开关 + 一行账号状态。开而未登录就弹绑定窗口。</summary>
+        private FrameworkElement CloudRow()
+        {
+            var row = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+            row.Children.Add(new TextBlock
+            {
+                Text = "数据共建",
+                FontSize = 11,
+                Foreground = Skin.Muted,
+                Margin = new Thickness(0, 0, 12, 6)
+            });
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            line.Children.Add(Chip("开", CodexSettings.ShareData, () => PickShare(true)));
+            var off = Chip("关", !CodexSettings.ShareData, () => PickShare(false));
+            off.Margin = new Thickness(6, 0, 12, 0);
+            line.Children.Add(off);
+            line.Children.Add(new TextBlock
+            {
+                Text = CloudSync.StatusText,
+                FontSize = 11,
+                Foreground = Skin.Muted,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            if (!CloudSync.SignedIn)
+            {
+                var bind = Chip("绑定账号", false, () => CloudLoginWindow.ShowFor(BuildContent));
+                bind.Margin = new Thickness(12, 0, 0, 0);
+                line.Children.Add(bind);
+            }
+            else
+            {
+                var outChip = Chip("退出", false, () => { CloudSync.SignOut(); BuildContent(); });
+                outChip.Margin = new Thickness(12, 0, 0, 0);
+                line.Children.Add(outChip);
+            }
+            row.Children.Add(line);
+            return row;
+        }
+
+        private void PickShare(bool on)
+        {
+            CodexSettings.ShareData = on;
+            CloudSync.Enabled = on;
+            CodexSettings.Save();
+            if (on && !CloudSync.SignedIn) CloudLoginWindow.ShowFor(BuildContent);
+            BuildContent();
         }
 
         private static (string text, int value)[] PerRow() =>
