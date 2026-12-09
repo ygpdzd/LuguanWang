@@ -56,6 +56,19 @@ namespace LuguanWang.Game
             /// <summary>Entities that vanished everywhere while a same-card entity appeared:
             /// two copies became golden in hand. Not an action, but worth counting.</summary>
             public List<PlayedCard> Golden { get; set; } = new List<PlayedCard>();
+            /// <summary>The turn's actions in the order they happened. The four lists above are
+            /// grouped by kind (kind-internal order is exact), so the sequence 打了A→卖了B→施放了C
+            /// is reproduced from here, not from them. The log source fills it precisely; the
+            /// hand-diff fallback fills it in poll order — a good approximation, not a promise.</summary>
+            public List<Step> Steps { get; set; } = new List<Step>();
+        }
+
+        public sealed class Step
+        {
+            /// <summary>played | sold | cast | golden.</summary>
+            public string Action { get; set; }
+            public string CardId { get; set; }
+            public int Cost { get; set; }
         }
 
         public sealed class PlayedCard
@@ -109,6 +122,7 @@ namespace LuguanWang.Game
                     // the walk's hand snapshot knows the cost; the log knows the fact
                     _hand.TryGetValue(ev.EntityId, out var known);
                     list.Add(new PlayedCard { CardId = ev.CardId ?? known.CardId, Cost = known.Cost });
+                    line.Steps.Add(new Step { Action = ev.Kind, CardId = ev.CardId ?? known.CardId, Cost = known.Cost });
                 }
             }
 
@@ -132,10 +146,16 @@ namespace LuguanWang.Game
                         if (state.LocalZones.TryGetValue(kv.Key, out int dest))
                         {
                             if (dest == 1)                                           // zone PLAY
+                            {
                                 line.Played.Add(new PlayedCard { CardId = cardId, Cost = cost });
+                                line.Steps.Add(new Step { Action = "played", CardId = cardId, Cost = cost });
+                            }
                             else                                                     // graveyard / setaside
+                            {
                                 (spell ? line.Cast : line.Sold)
                                     .Add(new PlayedCard { CardId = cardId, Cost = cost });
+                                line.Steps.Add(new Step { Action = spell ? "cast" : "sold", CardId = cardId, Cost = cost });
+                            }
                         }
                         else
                         {
@@ -147,7 +167,10 @@ namespace LuguanWang.Game
                                 if (nk.Value.CardId == cardId && !_hand.ContainsKey(nk.Key))
                                     upgraded = true;
                             if (upgraded)
+                            {
                                 line.Golden.Add(new PlayedCard { CardId = cardId, Cost = cost });
+                                line.Steps.Add(new Step { Action = "golden", CardId = cardId, Cost = cost });
+                            }
                         }
                     }
                 }

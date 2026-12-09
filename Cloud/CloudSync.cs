@@ -109,6 +109,22 @@ namespace LuguanWang.Cloud
             Log("cloud: signed out");
         }
 
+        /// <summary>My games from the cloud, newest first. Each item is one game's raw payload
+        /// JSON (the same document the local games/*.json files hold) — the caller parses it
+        /// itself. done(null, error) on failure. Runs on a worker thread.</summary>
+        public static void FetchMyGames(Action<List<string>, string> done) => Run(async () =>
+        {
+            if (!await EnsureSessionAsync()) { done(null, "未绑定账号或会话过期"); return; }
+            var (body, status) = await RestGetAsync("/rest/v1/games?select=payload&order=started_at.desc&limit=200");
+            if (status >= 300) { done(null, "HTTP " + status); return; }
+            var list = new List<string>();
+            using var d = JsonDocument.Parse(body);
+            foreach (var row in d.RootElement.EnumerateArray())
+                if (row.TryGetProperty("payload", out var p) && p.ValueKind == JsonValueKind.Object)
+                    list.Add(p.GetRawText());
+            done(list, null);
+        });
+
         // ── 上传 ────────────────────────────────────────────────────────────────────────
 
         /// <summary>A finalized game file joined the outbox. Called from the recorder's thread.</summary>
@@ -213,6 +229,24 @@ namespace LuguanWang.Cloud
                     foreach (var t in turns.EnumerateArray())
                     {
                         int turn = Num(t, "Turn");
+                        if (t.TryGetProperty("Steps", out var steps)
+                            && steps.ValueKind == JsonValueKind.Array && steps.GetArrayLength() > 0)
+                        {
+                            // 有 Steps：ord 就是发生顺序，云端按它复现先打了什么后卖了什么
+                            foreach (var st in steps.EnumerateArray())
+                                plays.Add(new Dictionary<string, object>
+                                {
+                                    ["game_id"] = gameId,
+                                    ["ord"] = ord++,
+                                    ["turn"] = turn,
+                                    ["action"] = st.TryGetProperty("Action", out var a) && a.ValueKind == JsonValueKind.String
+                                        ? a.GetString() : "",
+                                    ["card_id"] = st.TryGetProperty("CardId", out var cid) && cid.ValueKind == JsonValueKind.String
+                                        ? cid.GetString() : "",
+                                    ["cost"] = Num(st, "Cost")
+                                });
+                            continue;
+                        }
                         foreach (var (listName, action) in new[]
                                  { ("Played", "played"), ("Sold", "sold"), ("Cast", "cast"), ("Golden", "golden") })
                         {
@@ -324,6 +358,15 @@ namespace LuguanWang.Cloud
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.AccessToken);
             if (prefer != null) req.Headers.TryAddWithoutValidation("Prefer", prefer);
             req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var res = await Http.SendAsync(req);
+            return (await res.Content.ReadAsStringAsync(), (int)res.StatusCode);
+        }
+
+        private static async Task<(string Body, int Status)> RestGetAsync(string path)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, Url + path);
+            if (_session != null)
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.AccessToken);
             using var res = await Http.SendAsync(req);
             return (await res.Content.ReadAsStringAsync(), (int)res.StatusCode);
         }
