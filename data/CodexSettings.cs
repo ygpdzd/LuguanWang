@@ -37,6 +37,14 @@ namespace LuguanWang.Data
         /// <summary>数据共建：局终把对局记录推送到云端、绑在登录账号下。默认关——不开就纯本地。</summary>
         public static bool ShareData;
 
+        // HUD block offsets, stored relative to Hearthstone's client rectangle.  Nullable values
+        // keep old settings files compatible and let the UI distinguish an unset position from
+        // the legitimate offset (0, 0).
+        public static double? HudHeroesX, HudHeroesY;
+        public static double? HudScoreX, HudScoreY;
+        public static double? HudStatsX, HudStatsY;
+        public static double? HudPillX, HudPillY;
+
         private static readonly string Path =
             System.IO.Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -86,6 +94,11 @@ namespace LuguanWang.Data
                 if (doc.RootElement.TryGetProperty("shareData", out var sd)
                     && (sd.ValueKind == JsonValueKind.True || sd.ValueKind == JsonValueKind.False))
                     ShareData = sd.GetBoolean();
+
+                LoadPosition(doc.RootElement, "heroes", out HudHeroesX, out HudHeroesY);
+                LoadPosition(doc.RootElement, "score", out HudScoreX, out HudScoreY);
+                LoadPosition(doc.RootElement, "stats", out HudStatsX, out HudStatsY);
+                LoadPosition(doc.RootElement, "pill", out HudPillX, out HudPillY);
             }
             catch { /* a corrupt file is a file without opinions */ }
         }
@@ -103,11 +116,56 @@ namespace LuguanWang.Data
                     columnsMinion = ColumnsMinion,
                     columnsSpell = ColumnsSpell,
                     filterOrder = FilterOrder,
-                    shareData = ShareData
+                    shareData = ShareData,
+                    heroes = new { x = HudHeroesX, y = HudHeroesY },
+                    score = new { x = HudScoreX, y = HudScoreY },
+                    stats = new { x = HudStatsX, y = HudStatsY },
+                    pill = new { x = HudPillX, y = HudPillY }
                 });
                 File.WriteAllText(Path, json);
             }
             catch { /* a failed save costs the user one toggle, not the tool */ }
+        }
+
+        public static bool TryGetHudPosition(string key, out double x, out double y)
+        {
+            double? px = null, py = null;
+            switch (key)
+            {
+                case "heroes": px = HudHeroesX; py = HudHeroesY; break;
+                case "score": px = HudScoreX; py = HudScoreY; break;
+                case "stats": px = HudStatsX; py = HudStatsY; break;
+                case "pill": px = HudPillX; py = HudPillY; break;
+            }
+            x = px ?? 0;
+            y = py ?? 0;
+            return px.HasValue && py.HasValue;
+        }
+
+        public static void SetHudPosition(string key, double x, double y)
+        {
+            if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y)) return;
+            switch (key)
+            {
+                case "heroes": HudHeroesX = x; HudHeroesY = y; break;
+                case "score": HudScoreX = x; HudScoreY = y; break;
+                case "stats": HudStatsX = x; HudStatsY = y; break;
+                case "pill": HudPillX = x; HudPillY = y; break;
+                default: return;
+            }
+            Save();
+        }
+
+        private static void LoadPosition(JsonElement root, string key, out double? x, out double? y)
+        {
+            x = null; y = null;
+            if (!root.TryGetProperty(key, out var value) || value.ValueKind != JsonValueKind.Object) return;
+            if (value.TryGetProperty("x", out var xv) && xv.ValueKind == JsonValueKind.Number && xv.TryGetDouble(out double dx)
+                && value.TryGetProperty("y", out var yv) && yv.ValueKind == JsonValueKind.Number && yv.TryGetDouble(out double dy)
+                && !double.IsNaN(dx) && !double.IsInfinity(dx) && !double.IsNaN(dy) && !double.IsInfinity(dy))
+            {
+                x = dx; y = dy;
+            }
         }
 
         /// <summary>A stored order must name the three dimensions each exactly once; anything

@@ -1215,7 +1215,6 @@ namespace LuguanWang.Ui.Codex
             var top = new Grid();
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             // The tab strip is a filter row like the others: one line, sliding left and right under
             // the wheel, never stacking a second line however many tabs a set grows.
@@ -1268,36 +1267,8 @@ namespace LuguanWang.Ui.Codex
             };
             gear.MouseEnter += (s, e) => { if (_collapse == null) gear.Background = Skin.Alpha(Skin.Gold, 0x18); };
             gear.MouseLeave += (s, e) => gear.Background = Brushes.Transparent;
-            Grid.SetColumn(gear, 2);
+            Grid.SetColumn(gear, 1);
             top.Children.Add(gear);
-
-            // 战绩，齿轮左边：本地记录随时能看，绑了账号还能切云端。
-            var stats = new Border
-            {
-                Background = Brushes.Transparent,
-                CornerRadius = new CornerRadius(6),
-                BorderBrush = Skin.Alpha(Skin.Gold, 0x55),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 2, 8, 2),
-                Cursor = Cursors.Hand,
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock
-                {
-                    Text = "战绩",
-                    FontSize = 12,
-                    Foreground = Skin.Muted,
-                    ToolTip = "我的战绩：每局明细、名次分布、英雄统计"
-                }
-            };
-            stats.MouseLeftButtonUp += (s, e) =>
-            {
-                e.Handled = true;
-                StatsWindow.ShowFor(this);
-            };
-            stats.MouseEnter += (s, e) => stats.Background = Skin.Alpha(Skin.Gold, 0x18);
-            stats.MouseLeave += (s, e) => stats.Background = Brushes.Transparent;
-            Grid.SetColumn(stats, 1);
-            top.Children.Add(stats);
 
             var searchBox = new Grid { VerticalAlignment = VerticalAlignment.Center };
             searchBox.Children.Add(_search);
@@ -1475,7 +1446,11 @@ namespace LuguanWang.Ui.Codex
 
             _modeRow.Children.Clear();
             var modes = ModeChips();
-            _modeBox.Visibility = modes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            // During a live match the reader already knows whether this is solos or duos.
+            // Keep the automatic mode filter active, but remove the manual chips so the header
+            // cannot contradict the lobby the player is actually in.
+            _modeBox.Visibility = _match is { Live: true } || modes.Count == 0
+                ? Visibility.Collapsed : Visibility.Visible;
             if (modes.Count > 0)
             {
                 _modeRow.Children.Add(Chip("全部", _mode == null, () => ShowMode(null), compact: true));
@@ -2279,6 +2254,9 @@ namespace LuguanWang.Ui.Codex
         private void ApplyMatch(MatchState state)
         {
             _match = state;
+            // The live reader is the source of truth for the queue. Outside a match the normal
+            // manual filter is restored; inside one the wall follows the detected queue.
+            _mode = state is { Live: true } ? (state.Duos ? "duo" : "solo") : null;
             // The wall only answers to the lobby's types (and the Dark Gift wall to the round);
             // everything else lives in the header, so the wall is not rebuilt on every counter.
             string wall = state?.WallKey() ?? "";

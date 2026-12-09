@@ -32,9 +32,10 @@ namespace LuguanWang.Ui.Match
     /// </summary>
     internal sealed class HudBlockWindow : Window
     {
-        public enum Seat { Left, BottomLeft, TopCenter, TopRight, BottomRight }
+        public enum Seat { Left, TopLeft, BottomLeft, TopCenter, TopRight, BottomRight }
 
         private readonly Seat _seat;
+        private readonly string _positionKey;
         private readonly Border _surface;
         private double _offX = double.NaN, _offY;     // seat inside the game's client rect, DIPs
         private double _gx, _gy, _gw, _gh;            // the game rect, remembered for the drag
@@ -51,9 +52,17 @@ namespace LuguanWang.Ui.Match
 
         /// <param name="bare">True skips the paper panel: the body floats with no background,
         /// no border, no padding — the pill is bare text, not text on a square plate.</param>
-        public HudBlockWindow(Seat seat, FrameworkElement body, string tip, bool bare = false)
+        public HudBlockWindow(Seat seat, FrameworkElement body, string tip, bool bare = false, string positionKey = null)
         {
             _seat = seat;
+            _positionKey = positionKey;
+            CodexSettings.Load();
+            if (!string.IsNullOrEmpty(_positionKey)
+                && CodexSettings.TryGetHudPosition(_positionKey, out double savedX, out double savedY))
+            {
+                _offX = savedX;
+                _offY = savedY;
+            }
 
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -122,6 +131,7 @@ namespace LuguanWang.Ui.Match
                 switch (_seat)
                 {
                     case Seat.Left: _offX = 8; _offY = Math.Max(8, (gh - h) / 2); break;
+                    case Seat.TopLeft: _offX = 8; _offY = 8; break;
                     case Seat.BottomLeft: _offX = 8; _offY = Math.Max(8, gh - h - 8); break;
                     case Seat.TopCenter: _offX = Math.Max(8, (gw - w) / 2); _offY = 6; break;
                     case Seat.TopRight: _offX = Math.Max(8, gw - w - 8); _offY = 8; break;
@@ -167,7 +177,7 @@ namespace LuguanWang.Ui.Match
             DragHold = true;
             try { DragMove(); } catch { }
             DragHold = false;
-            if (!double.IsNaN(_offX)) { _offX = Left - _gx; _offY = Top - _gy; }
+            if (!double.IsNaN(_offX)) { _offX = Left - _gx; _offY = Top - _gy; SavePosition(); }
             e.Handled = true;
         }
 
@@ -185,7 +195,7 @@ namespace LuguanWang.Ui.Match
             DragHold = true;
             try { DragMove(); } catch { }
             DragHold = false;
-            if (!double.IsNaN(_offX)) { _offX = Left - _gx; _offY = Top - _gy; }
+            if (!double.IsNaN(_offX)) { _offX = Left - _gx; _offY = Top - _gy; SavePosition(); }
         }
 
         /// <summary>The armed press released without becoming a drag: it was a click after all.</summary>
@@ -196,6 +206,12 @@ namespace LuguanWang.Ui.Match
             _surface.ReleaseMouseCapture();
             if (e.ChangedButton == MouseButton.Left) ClickAction?.Invoke();
             e.Handled = true;
+        }
+
+        private void SavePosition()
+        {
+            if (!string.IsNullOrEmpty(_positionKey))
+                CodexSettings.SetHudPosition(_positionKey, _offX, _offY);
         }
     }
 
@@ -346,10 +362,11 @@ namespace LuguanWang.Ui.Match
             // Seats: the strip lives in the board's left blank column, the score tucks into the
             // bottom-left corner, the counters sit bottom-right, and the codex pill rides the
             // top-right corner. None of these cover the shop or the board's click targets.
-            _heroes = new HudBlockWindow(HudBlockWindow.Seat.Left, null, "本局玩家 · 点英雄看图鉴");
-            _score = new HudBlockWindow(HudBlockWindow.Seat.BottomLeft, null, "你的名次");
-            _stats = new HudBlockWindow(HudBlockWindow.Seat.BottomRight, null, "对局数值 · 点法强/宝石/元素跳转图鉴");
-            _pill = new HudBlockWindow(HudBlockWindow.Seat.TopRight, BuildPill(), "打开/拖动图鉴", bare: true);
+            _heroes = new HudBlockWindow(HudBlockWindow.Seat.Left, null, "本局玩家 · 点英雄看图鉴", positionKey: "heroes");
+            _score = new HudBlockWindow(HudBlockWindow.Seat.BottomLeft, null, "你的名次", positionKey: "score");
+            // The disconnect control lives in this block; its default is deliberately top-left.
+            _stats = new HudBlockWindow(HudBlockWindow.Seat.TopLeft, null, "对局数值 · 点法强/宝石/元素跳转图鉴", positionKey: "stats");
+            _pill = new HudBlockWindow(HudBlockWindow.Seat.TopRight, BuildPill(), "打开/拖动图鉴", bare: true, positionKey: "pill");
             _pill.ClickAction = () => OpenCodex();   // press-release clicks, press-move drags
             _pill.ShowInTaskbar = true;   // the one always-present surface: an anchor in the taskbar
             _blocks = new[] { _heroes, _score, _stats, _pill };
@@ -711,7 +728,7 @@ namespace LuguanWang.Ui.Match
             if (m is { Live: true } live)
             {
                 if (live.Turn > 0)
-                    row.Children.Add(Chip($"第 {live.Turn} 回合 · {(live.Combat ? "战斗" : "招募")}" + (live.Duos ? " · 双打" : ""), null));
+                    row.Children.Add(Chip($"第 {live.Turn} 回合 · {(live.Combat ? "战斗" : "招募")} · {(live.Duos ? "双打" : "单打")}", null));
                 if (live.SpellAttack != 0 || live.SpellHealth != 0)
                     row.Children.Add(Chip($"法强 +{live.SpellAttack}/+{live.SpellHealth}", () => OpenCodex("tavernspell")));
                 if (live.GemAttack != 0 || live.GemHealth != 0)

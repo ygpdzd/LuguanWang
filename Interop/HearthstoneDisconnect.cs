@@ -20,7 +20,6 @@ namespace LuguanWang.Interop
         private const uint TcpStateDeleteTcb = 12;
         private const int AfInet = 2;
         private const int TcpTableOwnerModuleAll = 8;
-        private const ushort HearthstoneGamePort = 1119;
 
         [DllImport("iphlpapi.dll", SetLastError = true)]
         private static extern uint GetExtendedTcpTable(
@@ -44,32 +43,25 @@ namespace LuguanWang.Interop
                     return Result.Fail("未找到正在运行的炉石进程");
 
                 var pids = new HashSet<uint>(processes.Select(p => (uint)p.Id));
-                var rows = GetRows()
+                // HDT only drops the newest established row owned by Hearthstone.  This is
+                // deliberate: the client may have several sockets (and often a local proxy
+                // such as 127.0.0.1:7890); deleting them all makes the next reconnect fail.
+                var row = GetRows()
                     .Where(row => pids.Contains(row.ProcessId)
-                        && row.State == TcpStateEstablished
-                        && row.RemotePortNumber == HearthstoneGamePort
-                        && !IPAddress.IsLoopback(row.RemoteIp))
+                        && row.State == TcpStateEstablished)
                     .OrderByDescending(row => row.CreatedUtc)
-                    .ToList();
+                    .FirstOrDefault();
 
-                if (rows.Count == 0)
-                    return Result.Fail("未找到炉石对局服务器连接（远端 1119 端口）");
+                if (row.ProcessId == 0)
+                    return Result.Fail("未找到炉石已建立连接");
 
-                int lastError = 0;
-                int deleted = 0;
-                foreach (var row in rows)
-                {
-                    int code = Delete(row);
-                    if (code == 0)
-                        deleted++;
-                    else
-                        lastError = code;
-                }
-                if (deleted > 0) return Result.Ok($"已断开 {deleted}/{rows.Count} 条对局连接");
+                int code = Delete(row);
+                if (code == 0)
+                    return Result.Ok($"已断开 {row.LocalAddressText}:{row.LocalPortNumber} → {row.RemoteAddressText}:{row.RemotePortNumber}");
 
-                return lastError == 5
+                return code == 5
                     ? Result.Fail("需要管理员权限才能拔线")
-                    : Result.Fail("拔线失败（系统错误 " + lastError + "）");
+                    : Result.Fail("拔线失败（系统错误 " + code + "）");
             }
             catch (Exception ex)
             {
