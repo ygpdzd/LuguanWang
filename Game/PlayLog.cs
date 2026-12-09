@@ -6,16 +6,18 @@ using System.Text.Json;
 namespace LuguanWang.Game
 {
     /// <summary>
-    /// The play log: what a game was, and what left the hand during each shop turn.
+    /// The play log: what a game was, and what happened to the hand during each shop turn.
     ///
     /// One JSON file per game under <c>%APPDATA%\LuguanWang\games\</c>, written when the match
     /// ends (and re-written after every turn, so a crash mid-game costs nothing). The file is
     /// the whole product here — the statistics that will one day read it (per-card played rate,
     /// average placement) need nothing but these files.
     ///
-    /// Honesty note: "played" means "left the hand during a shop turn", which a sell also does.
-    /// Distinguishing the two needs a zone-destination event the walk does not carry yet, so a
-    /// sold minion is counted as played — the statistics must survive that for now.
+    /// A card that left the hand between two polls is classified by where the entity went —
+    /// entity ids survive zone moves, so the destination map is the event stream:
+    /// play = 打出 (a spell likewise = 施放), graveyard/setaside = 卖出 (minions) or cast
+    /// residue (spells, which land in setaside when done), and a card gone from everywhere
+    /// while a same-card entity appeared in hand = 合成升金, not an action at all.
     /// </summary>
     internal sealed class PlayRecorder
     {
@@ -26,7 +28,7 @@ namespace LuguanWang.Game
         private string _hero;                 // the local seat's hero card id — a change is a new game
         private int _lastRecruitTurn;         // the turn whose hand the snapshot below belongs to
         private bool _haveHand;
-        private readonly Dictionary<int, (string CardId, int Cost)> _hand = new Dictionary<int, (string, int)>();
+        private readonly Dictionary<int, (string CardId, int Cost, bool Spell)> _hand = new Dictionary<int, (string, int, bool)>();
         private readonly List<TurnLine> _turns = new List<TurnLine>();
         private int _place, _tier;
         private bool _duos;
@@ -34,7 +36,15 @@ namespace LuguanWang.Game
         public sealed class TurnLine
         {
             public int Turn { get; set; }
+            /// <summary>Minions played to the board this turn.</summary>
             public List<PlayedCard> Played { get; set; } = new List<PlayedCard>();
+            /// <summary>Minions sold this turn — they went to the graveyard, not the board.</summary>
+            public List<PlayedCard> Sold { get; set; } = new List<PlayedCard>();
+            /// <summary>Tavern spells cast this turn — cast, then their entity settles out of hand.</summary>
+            public List<PlayedCard> Cast { get; set; } = new List<PlayedCard>();
+            /// <summary>Entities that vanished everywhere while a same-card entity appeared:
+            /// two copies became golden in hand. Not an action, but worth counting.</summary>
+            public List<PlayedCard> Golden { get; set; } = new List<PlayedCard>();
         }
 
         public sealed class PlayedCard
@@ -73,15 +83,38 @@ namespace LuguanWang.Game
             // but the turn counter moves under it, so gate on the recruit phase explicitly.
             if (!state.Combat && state.Turn > 0)
             {
-                var now = new Dictionary<int, (string CardId, int Cost)>();
-                foreach (var c in state.Hand) now[c.EntityId] = (c.CardId, c.Cost);
+                var now = new Dictionary<int, (string CardId, int Cost, bool Spell)>();
+                foreach (var c in state.Hand) now[c.EntityId] = (c.CardId, c.Cost, c.Spell);
 
                 if (_haveHand && state.Turn == _lastRecruitTurn)
                 {
                     var line = CurrentTurn(state.Turn);
                     foreach (var kv in _hand)
-                        if (!now.ContainsKey(kv.Key))
-                            line.Played.Add(new PlayedCard { CardId = kv.Value.CardId, Cost = kv.Value.Cost });
+                    {
+                        if (now.ContainsKey(kv.Key)) continue;                       // still in hand
+                        (string cardId, int cost, bool spell) = kv.Value;
+
+                        if (state.LocalZones.TryGetValue(kv.Key, out int dest))
+                        {
+                            if (dest == 1)                                           // zone PLAY
+                                line.Played.Add(new PlayedCard { CardId = cardId, Cost = cost });
+                            else                                                     // graveyard / setaside
+                                (spell ? line.Cast : line.Sold)
+                                    .Add(new PlayedCard { CardId = cardId, Cost = cost });
+                        }
+                        else
+                        {
+                            // The entity is gone from everywhere. If a new same-card entity
+                            // joined the hand this poll, two copies just became golden —
+                            // record it so the statistics can tell a triple from a buy.
+                            bool upgraded = false;
+                            foreach (var nk in now)
+                                if (nk.Value.CardId == cardId && !_hand.ContainsKey(nk.Key))
+                                    upgraded = true;
+                            if (upgraded)
+                                line.Golden.Add(new PlayedCard { CardId = cardId, Cost = cost });
+                        }
+                    }
                 }
                 _hand.Clear();
                 foreach (var kv in now) _hand[kv.Key] = kv.Value;

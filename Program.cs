@@ -115,8 +115,9 @@ namespace LuguanWang
             return 0;
         }
 
-        /// <summary>Feed the play recorder a synthetic game — buy into hand, play cards out over
-        /// two shop turns, finish second — and print the file it wrote. No Hearthstone needed.</summary>
+        /// <summary>Feed the play recorder a synthetic game — buy into hand, then over two shop
+        /// turns play one, sell one, cast one, upgrade one to golden; finish second — and print
+        /// the file it wrote. No Hearthstone needed.</summary>
         private static int RunPlayLogTest()
         {
             var recorder = new Game.PlayRecorder(Console.WriteLine);
@@ -128,26 +129,42 @@ namespace LuguanWang
                 return s;
             }
 
-            void Hand(MatchState s, params (int Id, string Card, int Cost)[] cards)
+            void Hand(MatchState s, params (int Id, string Card, int Cost, bool Spell)[] cards)
             {
                 foreach (var c in cards)
-                    s.Hand.Add(new LuguanWang.Game.MatchState.HandCard { EntityId = c.Id, CardId = c.Card, Cost = c.Cost });
+                {
+                    s.Hand.Add(new LuguanWang.Game.MatchState.HandCard { EntityId = c.Id, CardId = c.Card, Cost = c.Cost, Spell = c.Spell });
+                    s.LocalZones[c.Id] = 3;                                            // zone HAND
+                }
             }
 
             var t1 = Live(1, false);
-            Hand(t1, (11, "BGS_001", 1), (12, "BGS_002", 2), (13, "BGS_003", 3), (14, "BGS_004", 4));
+            Hand(t1, (11, "BGS_001", 1, false), (12, "BGS_002", 2, false),
+                      (13, "BGS_003", 3, false), (14, "BGS_004", 4, false), (17, "BGS_507", 2, true));
             recorder.Feed(t1);
 
-            // two left the hand during the same shop turn — the play
+            // one played to the board (id 11 now sits in play), one sold (id 12 in the graveyard)
             var t1b = Live(1, false);
-            Hand(t1b, (12, "BGS_002", 2), (14, "BGS_004", 4));
+            Hand(t1b, (13, "BGS_003", 3, false), (14, "BGS_004", 4, false), (17, "BGS_507", 2, true));
+            t1b.LocalZones[13] = 3; t1b.LocalZones[14] = 3; t1b.LocalZones[17] = 3;
+            t1b.LocalZones[11] = 1;        // zone PLAY — played
+            t1b.LocalZones[12] = 4;        // zone GRAVEYARD — sold
             recorder.Feed(t1b);
 
-            // the fight, then a second shop turn where one more goes out
+            // the fight, then a second shop turn: snapshot first, then the spell is cast
+            // (setaside), a pair goes golden
             recorder.Feed(Live(1, true));
             var t2 = Live(2, false);
-            Hand(t2, (12, "BGS_002", 2), (15, "BGS_005", 5));
+            Hand(t2, (14, "BGS_004", 4, false), (13, "BGS_003", 3, false), (17, "BGS_507", 2, true));
             recorder.Feed(t2);
+
+            // later the same shop turn: id 17 gone to setaside (cast), id 13 gone everywhere
+            // while a fresh same-card entity (18) is in hand — golden
+            var t2b = Live(2, false);
+            Hand(t2b, (14, "BGS_004", 4, false), (18, "BGS_003", 3, false));
+            t2b.LocalZones[14] = 3; t2b.LocalZones[18] = 3;
+            t2b.LocalZones[17] = 5;        // zone SETASIDE — the spell settled there after casting
+            recorder.Feed(t2b);
 
             // game over: second place
             var over = new LuguanWang.Game.MatchState { Live = true, Turn = 2, Combat = false };

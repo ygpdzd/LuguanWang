@@ -78,10 +78,15 @@ namespace LuguanWang.Game
             public int EntityId;
             public string CardId;
             public int Cost;
+            public bool Spell;         // a tavern spell is cast, not placed — the recorder needs to know
         }
         /// <summary>The local player's hand as this walk saw it. Minions and spells only —
         /// enchantments and helpers never survive the entity walk's classification.</summary>
         public readonly List<HandCard> Hand = new List<HandCard>();
+        /// <summary>Where every local minion/spell entity sits this walk (entity id → zone).
+        /// A card that left the hand between two polls is classified by where it went:
+        /// play = played, graveyard/setaside = sold or cast, nowhere = upgraded in place.</summary>
+        public readonly Dictionary<int, int> LocalZones = new Dictionary<int, int>();
 
         /// <summary>What decides whether the wall is rebuilt: only the lobby's types reach it.</summary>
         public string WallKey() => Live ? "w" + string.Join(",", Available) : "";
@@ -143,7 +148,7 @@ namespace LuguanWang.Game
             TagNextOpponentMate = 2988;    // …and in duos, the teammate that fights too
         private const int CardTypeGame = 1, CardTypePlayer = 2, CardTypeHero = 3,
             CardTypeMinion = 4, CardTypeSpell = 5, CardTypeEnchantment = 6, CardTypeHoverTarget = 22;
-        private const int ZonePlay = 1, ZoneHand = 3, SideFriendly = 1;
+        private const int ZonePlay = 1, ZoneHand = 3, ZoneGraveyard = 4, ZoneSetAside = 5, SideFriendly = 1;
         // The local player's counters, from the old toolkit's MatchEffects (its tag ids, verified live there).
         private const int SpellAttack = 3989, SpellHealth = 3990;
         private const int GemAttack = 1844, GemHealth = 2827;
@@ -536,12 +541,14 @@ namespace LuguanWang.Game
             }
         }
 
-        /// <summary>The local player's hand this walk: minions and spells in the hand zone that
-        /// the local seat controls. Fresh every walk — the play log diffs consecutive copies to
-        /// tell what left the hand during a shop turn.</summary>
+        /// <summary>The local player's hand this walk, plus where every one of its minion/spell
+        /// entities sits. Fresh every walk — the play log diffs consecutive copies to tell what
+        /// left the hand during a shop turn, and reads the destination map to tell a played card
+        /// from a sold one.</summary>
         private void CaptureHand(MatchState state)
         {
             state.Hand.Clear();
+            state.LocalZones.Clear();
             int me = state.LocalPlayerId;
             if (me == 0) return;
             foreach (var kv in _entities)
@@ -550,13 +557,16 @@ namespace LuguanWang.Game
                 if (e.Skip || e.CardId == null) continue;
                 var tags = Tags(_mono, e.Obj);
                 if (!tags.TryGetValue(TagCardType, out int type) || (type != CardTypeMinion && type != CardTypeSpell)) continue;
-                if (!tags.TryGetValue(TagZone, out int zone) || zone != ZoneHand) continue;
+                if (!tags.TryGetValue(TagZone, out int zone)) continue;
                 if (!tags.TryGetValue(TagController, out int ctrl) || ctrl != me) continue;
+                state.LocalZones[kv.Key] = zone;
+                if (zone != ZoneHand) continue;
                 state.Hand.Add(new MatchState.HandCard
                 {
                     EntityId = kv.Key,
                     CardId = e.CardId,
-                    Cost = tags.TryGetValue(TagResources, out int cost) ? cost : 0
+                    Cost = tags.TryGetValue(TagResources, out int cost) ? cost : 0,
+                    Spell = type == CardTypeSpell
                 });
             }
         }
