@@ -11,8 +11,8 @@ namespace LuguanWang.Interop
     /// Drops an established IPv4 TCP connection owned by Hearthstone.
     ///
     /// This follows HDT's "一键拔线" approach: it does not disable a network adapter and it
-    /// does not affect other applications. It finds the newest established TCP row for the
-    /// Hearthstone process and asks Windows TCP/IP to delete that connection (DELETE_TCB).
+    /// does not affect other applications. It finds Hearthstone's established game-server
+    /// connections and asks Windows TCP/IP to delete those connections (DELETE_TCB).
     /// </summary>
     internal static class HearthstoneDisconnect
     {
@@ -20,6 +20,7 @@ namespace LuguanWang.Interop
         private const uint TcpStateDeleteTcb = 12;
         private const int AfInet = 2;
         private const int TcpTableOwnerModuleAll = 8;
+        private const ushort HearthstoneGamePort = 1119;
 
         [DllImport("iphlpapi.dll", SetLastError = true)]
         private static extern uint GetExtendedTcpTable(
@@ -44,24 +45,27 @@ namespace LuguanWang.Interop
 
                 var pids = new HashSet<uint>(processes.Select(p => (uint)p.Id));
                 var rows = GetRows()
-                    .Where(row => pids.Contains(row.ProcessId) && row.State == TcpStateEstablished)
+                    .Where(row => pids.Contains(row.ProcessId)
+                        && row.State == TcpStateEstablished
+                        && row.RemotePortNumber == HearthstoneGamePort
+                        && !IPAddress.IsLoopback(row.RemoteIp))
                     .OrderByDescending(row => row.CreatedUtc)
                     .ToList();
 
                 if (rows.Count == 0)
-                    return Result.Fail("炉石当前没有可断开的连接");
+                    return Result.Fail("未找到炉石对局服务器连接（远端 1119 端口）");
 
                 int lastError = 0;
+                int deleted = 0;
                 foreach (var row in rows)
                 {
                     int code = Delete(row);
                     if (code == 0)
-                    {
-                        string endpoint = $"{row.RemoteAddressText}:{row.RemotePortNumber}";
-                        return Result.Ok(endpoint);
-                    }
-                    lastError = code;
+                        deleted++;
+                    else
+                        lastError = code;
                 }
+                if (deleted > 0) return Result.Ok($"已断开 {deleted}/{rows.Count} 条对局连接");
 
                 return lastError == 5
                     ? Result.Fail("需要管理员权限才能拔线")
