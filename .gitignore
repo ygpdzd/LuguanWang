@@ -1,0 +1,7 @@
+bin/
+obj/
+.diag/
+shots/
+*.user
+*.suo
+.vs/

@@ -1,0 +1,331 @@
+[
+ {
+  "en": "Sunken Persistence",
+  "name": "沉没的传承",
+  "min": 3,
+  "cond": "塑造法术随从",
+  "text": "本随从的塑造法术永久有效。"
+ },
+ {
+  "en": "Harpy's Talons",
+  "name": "鹰身人之爪",
+  "min": 3,
+  "cond": "进击随从更常出现",
+  "text": "圣盾，风怒。"
+ },
+ {
+  "en": "Jaws of Death",
+  "name": "死亡之口",
+  "min": 5,
+  "cond": "亡语随从",
+  "text": "战斗开始时：触发本随从的亡语。"
+ },
+ {
+  "en": "Fortitude",
+  "name": "坚韧刚毅",
+  "min": 3,
+  "cond": "普通",
+  "text": "+5/+5。"
+ },
+ {
+  "en": "Affinity",
+  "name": "同类亲和",
+  "min": 3,
+  "cond": "有类型随从",
+  "text": "每2个回合，在回合结束时，随机获取一张本随从类型的随从牌。"
+ },
+ {
+  "en": "Sharpened Sword",
+  "name": "锋锐之剑",
+  "min": 3,
+  "cond": "非复仇随从",
+  "text": "每当你使用一张牌，获得+3攻击力。"
+ },
+ {
+  "en": "Toughened Shield",
+  "name": "坚实之盾",
+  "min": 3,
+  "cond": "非野猪人/纳迦局",
+  "text": "每当你使用一张牌，获得+2生命值。"
+ },
+ {
+  "en": "Steady Growth",
+  "name": "稳健成长",
+  "min": 3,
+  "cond": "普通",
+  "text": "在你的回合结束时，获得+1/+2、+2/+2、+3/+3或+4/+4（按出现回合递增）。"
+ },
+ {
+  "en": "Time Turning",
+  "name": "时光倒转",
+  "min": 5,
+  "cond": "回合结束效果随从",
+  "text": "本随从的回合结束效果还会在回合开始时触发。"
+ },
+ {
+  "en": "Furtiveness",
+  "name": "隐秘鬼祟",
+  "min": 4,
+  "cond": "复仇随从",
+  "text": "潜行。"
+ },
+ {
+  "en": "Consanguinity",
+  "name": "鲜血连结",
+  "min": 3,
+  "cond": "野猪人",
+  "text": "进击：获取2张鲜血宝石。"
+ },
+ {
+  "en": "Fresh Perspective",
+  "name": "刷新眼界",
+  "min": 4,
+  "cond": "普通",
+  "text": "亡语：获得2次免费的刷新。"
+ },
+ {
+  "en": "Replication",
+  "name": "不断复制",
+  "min": 4,
+  "cond": "有类型随从",
+  "text": "每2个回合，在回合结束时，获取一张本随从的原始版复制。"
+ },
+ {
+  "en": "Battle Scars",
+  "name": "战争之痕",
+  "min": 4,
+  "cond": "低阶/已触发战吼",
+  "text": "本局对战中你每触发过一次战吼，便拥有+2/+2。"
+ },
+ {
+  "en": "Death's Embrace",
+  "name": "死亡之拥",
+  "min": 4,
+  "cond": "低阶/已触发亡语",
+  "text": "本局对战中你每触发过一次亡语，便拥有+1/+1。"
+ },
+ {
+  "en": "Spell Siphon",
+  "name": "法术虹吸",
+  "min": 5,
+  "cond": "低阶/已施放酒馆法术",
+  "text": "本局对战中你每施放过一个酒馆法术，便拥有+2/+2。"
+ },
+ {
+  "en": "Gilding",
+  "name": "镀金随从",
+  "min": 4,
+  "cond": "最低等级随从，非发动随从",
+  "text": "本随从为金色，但不会获得三连奖励。"
+ },
+ {
+  "en": "Double Vision",
+  "name": "双重幻像",
+  "min": 5,
+  "cond": "战吼/抉择随从",
+  "text": "获取一张本随从的额外复制。"
+ },
+ {
+  "en": "Toreth's Blessing",
+  "name": "托雷斯的祝福",
+  "min": 5,
+  "cond": "圣盾随从",
+  "text": "本随从的圣盾要多承受3次伤害才会破灭。"
+ },
+ {
+  "en": "Amalgamation",
+  "name": "融合怪",
+  "min": 8,
+  "cond": "无类型随从",
+  "text": "拥有全部随从类型。"
+ },
+ {
+  "en": "Demonology",
+  "name": "恶魔学识",
+  "min": 5,
+  "cond": "恶魔",
+  "text": "进击：在你的下3次刷新中各添加一个恶魔饲料。"
+ },
+ {
+  "en": "Polarization",
+  "name": "磁性极化",
+  "min": 5,
+  "cond": "机械",
+  "text": "在你的回合结束时，为本随从磁力吸附一个随机机械。"
+ },
+ {
+  "en": "Mystic Essence",
+  "name": "秘法精华",
+  "min": 5,
+  "cond": "普通",
+  "text": "亡语：随机获取一张酒馆法术牌。"
+ },
+ {
+  "en": "Tarecgosa's Blessing",
+  "name": "泰蕾苟萨的祝福",
+  "min": 6,
+  "cond": "龙",
+  "text": "可永久保留战斗阶段获得的属性值和额外关键词。"
+ },
+ {
+  "en": "Dexterity",
+  "name": "敏捷灵动",
+  "min": 7,
+  "cond": "有类型随从",
+  "text": "每当你使用一张牌，本随从获得+2/+2。"
+ },
+ {
+  "en": "Incubation",
+  "name": "正在孵化",
+  "min": 6,
+  "cond": "有类型随从",
+  "text": "+6/+6；2回合后，本随从的属性值翻倍。"
+ },
+ {
+  "en": "Echoing Voice",
+  "name": "吼声回荡",
+  "min": 6,
+  "cond": "战吼随从",
+  "text": "在你的回合结束时，触发本随从的战吼。"
+ },
+ {
+  "en": "Offensive Sacrifice",
+  "name": "进攻献祭",
+  "min": 6,
+  "cond": "有类型随从",
+  "text": "亡语：使另一个友方随从获得本随从的攻击力。"
+ },
+ {
+  "en": "Defensive Sacrifice",
+  "name": "防御献祭",
+  "min": 6,
+  "cond": "有类型随从",
+  "text": "亡语：使另一个友方随从获得本随从的生命值上限。"
+ },
+ {
+  "en": "Transcendence",
+  "name": "超凡脱俗",
+  "min": 8,
+  "cond": "无类型随从",
+  "text": "战斗开始时：本随从的属性值变为三倍。"
+ },
+ {
+  "en": "Battle Scars",
+  "name": "战争之痕",
+  "min": 7,
+  "cond": "高阶/已触发战吼",
+  "text": "本局对战中你每触发过一次战吼，便拥有+3/+3。"
+ },
+ {
+  "en": "Death's Embrace",
+  "name": "死亡之拥",
+  "min": 7,
+  "cond": "高阶/已触发亡语",
+  "text": "本局对战中你每触发过一次亡语，便拥有+2/+2。"
+ },
+ {
+  "en": "Spell Siphon",
+  "name": "法术虹吸",
+  "min": 7,
+  "cond": "高阶/已施放酒馆法术",
+  "text": "本局对战中你每施放过一个酒馆法术，便拥有+3/+3。"
+ },
+ {
+  "en": "Admiration",
+  "name": "倾心于左",
+  "min": 7,
+  "cond": "普通",
+  "text": "战斗开始时：获得左边随从的攻击力。"
+ },
+ {
+  "en": "Toxicity",
+  "name": "暴烈毒性",
+  "min": 9,
+  "cond": "鱼人，无剧毒/烈毒",
+  "text": "烈毒。"
+ },
+ {
+  "en": "Charisma",
+  "name": "魅力感召",
+  "min": 7,
+  "cond": "非嘲讽/复仇随从",
+  "text": "进击：随机获取一张你的多数随从类型的随从牌。"
+ },
+ {
+  "en": "Resistance",
+  "name": "顽强抗性",
+  "min": 7,
+  "cond": "非野兽/亡灵/无类型",
+  "text": "战斗开始时：本随从的生命值翻倍。"
+ },
+ {
+  "en": "Hostility",
+  "name": "敌意难息",
+  "min": 7,
+  "cond": "非复仇/无类型",
+  "text": "战斗开始时：本随从的攻击力翻倍。"
+ },
+ {
+  "en": "Dexterity",
+  "name": "敏捷灵动",
+  "min": 9,
+  "cond": "有类型随从",
+  "text": "每当你使用一张牌，本随从获得+4/+4。"
+ },
+ {
+  "en": "Golemancy",
+  "name": "魔像秘术",
+  "min": 9,
+  "cond": "有类型随从",
+  "text": "亡语：召唤一个具有本随从属性值的魔像。"
+ },
+ {
+  "en": "Persisting Horror",
+  "name": "回荡恐怖",
+  "min": 10,
+  "cond": "有类型随从，稀有",
+  "text": "复生，且复生时具有所有属性值和额外关键词。"
+ },
+ {
+  "en": "Titanic Strength",
+  "name": "泰坦之力",
+  "min": 11,
+  "cond": "非龙，稀有",
+  "text": "+1000攻击力。"
+ },
+ {
+  "en": "Invulnerability",
+  "name": "无懈可击",
+  "min": 12,
+  "cond": "非嘲讽/无类型，稀有",
+  "text": "攻击时免疫。"
+ },
+ {
+  "en": "Efficiency",
+  "name": "高超效率",
+  "min": 5,
+  "cond": "普通",
+  "text": "本随从的发动效果会触发两次。"
+ },
+ {
+  "en": "Desecration",
+  "name": "厌弃渎神",
+  "min": 5,
+  "cond": "普通",
+  "text": "本局对战中，你每弃掉一张牌，便拥有+3/+3。"
+ },
+ {
+  "en": "Worship",
+  "name": "神明崇拜",
+  "min": 11,
+  "cond": "普通",
+  "text": "战斗开始时：获得你的神明的属性值。"
+ },
+ {
+  "en": "Doppelganger",
+  "name": "魅影匪徒",
+  "min": 6,
+  "cond": "普通",
+  "text": "战斗开始时：召唤一个本随从的复制。"
+ }
+]

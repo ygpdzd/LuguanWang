@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A ground-up rewrite, not a port: no HDT host, no net472, no WinForms message pump
+    driving the UI. .NET 9's WPF is the same XAML engine with a newer runtime under it —
+    faster JIT, better GC, and none of the Framework-only dead ends.
+
+    One package, and it earns its place: WPF cannot decode WebP, which is the only format the
+    card art exists in, so ImageSharp does the decoding. Everything else the overlay needs
+    (transparency, hotkeys, per-monitor DPI, a tray icon) is in the shared framework.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>   <!-- NotifyIcon only; no WinForms window is ever shown -->
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TantrumsOverlay</AssemblyName>
+    <RootNamespace>TantrumsOverlay</RootNamespace>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!--
+      WFO0003 asks for ApplicationHighDpiMode instead of a manifest entry. That advice is for
+      WinForms apps whose entry point is the WinForms one; this is a WPF app that borrows NotifyIcon,
+      and WPF reads DPI awareness from the manifest before the first window exists. The manifest is
+      the correct place here, so the WinForms analyser is silenced rather than obeyed.
+    -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.5" />
+  </ItemGroup>
+
+  <!-- The card snapshot, the type icons and the tavern-tier shields ship next to the exe; nothing
+       is fetched at run time. -->
+  <ItemGroup>
+    <None Update="data\cards.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="data\dark-gifts.zh.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="data\tribes\*.jpg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="data\tiers\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="data\board\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!-- The plugin's own emblem: the 图鉴 pill and the codex's 收起 both wear it. -->
+  <ItemGroup>
+    <Resource Include="Assets\logo.png" />
+    <Resource Include="Assets\wood.png" />
+  </ItemGroup>
+
+</Project>
