@@ -111,7 +111,11 @@ namespace LuguanWang.Interop
                 if (error != 0) return new List<TcpRowOwnerModule>();
 
                 int count = Marshal.ReadInt32(table);
-                int offset = 4;
+                // MIB_TCPTABLE_OWNER_MODULE aligns its first row to 8 bytes because each row
+                // contains a 64-bit creation timestamp. The DWORD row count is followed by
+                // four bytes of padding; starting at byte 4 reads the local address as state
+                // and silently filters out every connection.
+                int offset = 8;
                 int size = Marshal.SizeOf<TcpRowOwnerModule>();
                 var rows = new List<TcpRowOwnerModule>(Math.Max(0, count));
                 for (int i = 0; i < count; i++)

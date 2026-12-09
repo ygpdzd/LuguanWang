@@ -297,6 +297,8 @@ namespace LuguanWang.Ui.Match
         private readonly DispatcherTimer _follow;
         private MatchWatcher _watcher;
         private string _headerKey = "";
+        private string _disconnectLabel = "一键拔线";
+        private DispatcherTimer _disconnectStatusTimer;
         private DateTime _lostForegroundAt = DateTime.MinValue;
         private DateTime _nextTopmost = DateTime.MinValue;
         private IntPtr _game;
@@ -723,7 +725,7 @@ namespace LuguanWang.Ui.Match
             }
             row.Children.Add(Chip("我的战绩", () => StatsWindow.ShowFor(_panel)));
             // Keep the only disconnect control at the far right of the bottom-right block.
-            row.Children.Add(Chip("一键拔线", DisconnectHearthstone));
+            row.Children.Add(Chip(_disconnectLabel, DisconnectHearthstone));
             _stats.SetBody(row);
         }
 
@@ -735,7 +737,10 @@ namespace LuguanWang.Ui.Match
             if (Interlocked.Exchange(ref _disconnecting, 1) != 0) return;
             try
             {
+                LuguanWang.Diag.Log.Write("hearthstone disconnect: button clicked");
+                _disconnectLabel = "拔线中…";
                 _tray?.ShowBalloonTip(1500, "炉管王", "拔线中…", System.Windows.Forms.ToolTipIcon.Info);
+                if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
                 // HDT waits briefly before deleting the TCP row so the current game action can
                 // settle; keep the same timing for the in-game button.
                 await Task.Delay(TimeSpan.FromSeconds(DisconnectDelaySeconds));
@@ -746,16 +751,35 @@ namespace LuguanWang.Ui.Match
                 _tray?.ShowBalloonTip(2500, result.Success ? "炉管王" : "拔线失败", text,
                     result.Success ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Error);
                 LuguanWang.Diag.Log.Write(result.Success ? "hearthstone disconnect: " + text : "hearthstone disconnect failed: " + text);
+                ShowDisconnectResult(result.Success ? "已拔线" : "拔线失败");
+                if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
             }
             catch (Exception ex)
             {
                 _tray?.ShowBalloonTip(2500, "拔线失败", ex.Message, System.Windows.Forms.ToolTipIcon.Error);
                 LuguanWang.Diag.Log.Write("hearthstone disconnect exception: " + ex);
+                ShowDisconnectResult("拔线失败");
+                if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
             }
             finally
             {
                 Interlocked.Exchange(ref _disconnecting, 0);
             }
+        }
+
+        private void ShowDisconnectResult(string label)
+        {
+            _disconnectLabel = label;
+            _disconnectStatusTimer?.Stop();
+            _disconnectStatusTimer = new DispatcherTimer(DispatcherPriority.Background)
+                { Interval = TimeSpan.FromSeconds(3) };
+            _disconnectStatusTimer.Tick += (s, e) =>
+            {
+                _disconnectStatusTimer.Stop();
+                _disconnectLabel = "一键拔线";
+                if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
+            };
+            _disconnectStatusTimer.Start();
         }
 
         private static FrameworkElement Chip(string text, Action onClick)
