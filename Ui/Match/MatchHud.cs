@@ -9,14 +9,14 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
-using TantrumsOverlay.Art;
-using TantrumsOverlay.Data;
-using TantrumsOverlay.Game;
-using TantrumsOverlay.Interop;
-using TantrumsOverlay.Overlay;
-using TantrumsOverlay.Ui.Codex;
+using LuguanWang.Art;
+using LuguanWang.Data;
+using LuguanWang.Game;
+using LuguanWang.Interop;
+using LuguanWang.Overlay;
+using LuguanWang.Ui.Codex;
 
-namespace TantrumsOverlay.Ui.Match
+namespace LuguanWang.Ui.Match
 {
     /// <summary>
     /// One floating block over the game — the old toolkit's HUD shape, not the codex's single
@@ -362,7 +362,7 @@ namespace TantrumsOverlay.Ui.Match
                 idleTimer.Tick += (s, e) =>
                 {
                     idleTimer.Stop();
-                    TantrumsOverlay.Diag.Log.Write($"idle shot: pill at ({_pill.Left:0},{_pill.Top:0}) size {_pill.ActualWidth:0}x{_pill.ActualHeight:0} vis={_pill.IsVisible}");
+                    LuguanWang.Diag.Log.Write($"idle shot: pill at ({_pill.Left:0},{_pill.Top:0}) size {_pill.ActualWidth:0}x{_pill.ActualHeight:0} vis={_pill.IsVisible}");
                     TakeShot(IdleShotPath);
                     Application.Current.Shutdown();
                 };
@@ -383,7 +383,7 @@ namespace TantrumsOverlay.Ui.Match
                     {
                         previewTimer.Stop();
                         bool ok = _panel.PreviewFirstVisible();
-                        TantrumsOverlay.Diag.Log.Write("ghost shot: preview " + (ok ? "open" : "no tile"));
+                        LuguanWang.Diag.Log.Write("ghost shot: preview " + (ok ? "open" : "no tile"));
                         var shotTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
                         shotTimer.Tick += (s3, e3) =>
                         {
@@ -426,7 +426,7 @@ namespace TantrumsOverlay.Ui.Match
             _watcher = new MatchWatcher(
                 state => Dispatcher.CurrentDispatcher.BeginInvoke(
                     new Action(() => Update(state)), DispatcherPriority.Background),
-                TantrumsOverlay.Diag.Log.Write);
+                LuguanWang.Diag.Log.Write);
             _watcher.Start();
             Follow();
         }
@@ -525,7 +525,7 @@ namespace TantrumsOverlay.Ui.Match
                 small.Save(full, System.Drawing.Imaging.ImageFormat.Png);
                 Console.WriteLine("hud shot: " + full + " (" + dw + "x" + dh + ")");
             }
-            catch (Exception ex) { TantrumsOverlay.Diag.Log.Write("hud shot failed: " + ex.Message); }
+            catch (Exception ex) { LuguanWang.Diag.Log.Write("hud shot failed: " + ex.Message); }
         }
 
         // ------------------------------------------------------------- 对局状态
@@ -863,7 +863,7 @@ namespace TantrumsOverlay.Ui.Match
                     if (!_idleLogged && _pill.IsVisible)
                     {
                         _idleLogged = true;
-                        TantrumsOverlay.Diag.Log.Write($"idle: pill at ({_pill.Left:0},{_pill.Top:0}) size {_pill.ActualWidth:0}x{_pill.ActualHeight:0}");
+                        LuguanWang.Diag.Log.Write($"idle: pill at ({_pill.Left:0},{_pill.Top:0}) size {_pill.ActualWidth:0}x{_pill.ActualHeight:0}");
                     }
                     _lostForegroundAt = DateTime.MinValue;
                     return;

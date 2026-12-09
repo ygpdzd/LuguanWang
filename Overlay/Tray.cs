@@ -1,9 +1,9 @@
 using System;
 using System.Drawing;
 using System.Windows.Forms;
-using TantrumsOverlay.Diag;
+using LuguanWang.Diag;
 
-namespace TantrumsOverlay.Overlay
+namespace LuguanWang.Overlay
 {
     /// <summary>
     /// Tray icon: the overlay's only always-clickable surface.
@@ -49,7 +49,7 @@ namespace TantrumsOverlay.Overlay
             _icon = new NotifyIcon
             {
                 Icon = SystemIcons.Application,
-                Text = "Tantrums Overlay",
+                Text = "炉管王",
                 Visible = true,
                 ContextMenuStrip = menu
             };

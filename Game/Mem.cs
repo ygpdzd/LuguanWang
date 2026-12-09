@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace TantrumsOverlay.Game
+namespace LuguanWang.Game
 {
     /// <summary>Read-only view of another process's memory. Every read fails soft (0 / null).</summary>
     internal sealed class Mem : IDisposable

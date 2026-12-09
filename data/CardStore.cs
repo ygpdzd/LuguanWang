@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using TantrumsOverlay.Diag;
+using LuguanWang.Diag;
 
-namespace TantrumsOverlay.Data
+namespace LuguanWang.Data
 {
     /// <summary>
     /// The card list, read once from the snapshot next to the exe.

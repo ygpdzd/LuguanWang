@@ -4,10 +4,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using TantrumsOverlay.Art;
-using TantrumsOverlay.Data;
+using LuguanWang.Art;
+using LuguanWang.Data;
 
-namespace TantrumsOverlay.Ui.Codex
+namespace LuguanWang.Ui.Codex
 {
     /// <summary>What the viewport pump needs from any picture-bearing row child: load when the
     /// row scrolls in, unload when it leaves, and say which card it draws. The wall's CardTile and

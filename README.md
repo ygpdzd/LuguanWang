@@ -1,4 +1,4 @@
-# Tantrums Overlay（新底座）
+# 炉管王（新底座）
 
 游戏内叠加层工具的新起点：**.NET 9 + WPF，无 HDT、无 net472**。唯一的第三方包是
 `SixLabors.ImageSharp`——WPF 不能解 WebP，而卡图只有 WebP。
@@ -7,7 +7,7 @@
 全局热键、托盘、离屏截图。面板里放的是示例数据，用来证明这块画布是通的。
 
 ```
-TantrumsOverlay/
+LuguanWang/
   Program.cs              入口：实时 / --preview / --shot / --help
   Shell.cs                装配：一个窗口、一组热键、一个托盘，并持有它们的生命周期
   Overlay/
@@ -26,7 +26,7 @@ TantrumsOverlay/
   Data/Card.cs           卡牌模型（只映射用到的字段）
   Data/CardStore.cs      读一次 cards.json（System.Text.Json）
   Art/ArtLoader.cs       WebP 解码 + LRU + 中文缺失时补下
-  Diag/Log.cs            %APPDATA%\TantrumsOverlay\overlay.log（上限 512KB）
+  Diag/Log.cs            %APPDATA%\LuguanWang\overlay.log（上限 512KB）
 ```
 
 ## 为什么这么写
@@ -56,9 +56,9 @@ TantrumsOverlay/
 
 ```powershell
 dotnet build -c Release
-.\bin\Release\net9.0-windows\TantrumsOverlay.exe            # 实时：托盘常驻，等游戏
-.\bin\Release\net9.0-windows\TantrumsOverlay.exe --preview  # 裸面板，不接游戏，Esc 退出
-.\bin\Release\net9.0-windows\TantrumsOverlay.exe --shot out.png 1600 900
+.\bin\Release\net9.0-windows\LuguanWang.exe            # 实时：托盘常驻，等游戏
+.\bin\Release\net9.0-windows\LuguanWang.exe --preview  # 裸面板，不接游戏，Esc 退出
+.\bin\Release\net9.0-windows\LuguanWang.exe --shot out.png 1600 900
 ```
 
 - **F3** 面板开关 · **F4** 交互模式 · **F8** 整体隐藏
@@ -153,23 +153,23 @@ dotnet build -c Release
 数据是随 exe 的 `data/cards.json`（中文快照，patch 37.2.1，1484 张，加载 ~50ms）；黑暗之赐的
 「适用随从」说明在 `data/dark-gifts.zh.json`（47 条，按卡名匹配，名字拼写不一致的那一条按规则文本
 兜底），等级徽章在 `data/tiers/`，种族图标在 `data/tribes/`。
-卡图默认读旧工具的 `%APPDATA%\TantrumsBattlegroundsToolkit\art-cache`（`--art <目录>` 可改）。
+卡图默认读旧工具的 `旧版工具的 %APPDATA% 缓存目录（art-cache）`（`--art <目录>` 可改）。
 
 ```
-TantrumsOverlay.exe --codex
-TantrumsOverlay.exe --codex --tab minion --kind 5
-TantrumsOverlay.exe --codex --tab minion --keyword 亡语
-TantrumsOverlay.exe --codex --tab minion --tribe 中立
-TantrumsOverlay.exe --codex --tab tavernspell --kind 4
-TantrumsOverlay.exe --codex --tab hero --mode 双打
-TantrumsOverlay.exe --codex --tab hero --kind 没伙伴
-TantrumsOverlay.exe --codex --tab hero --query 大地祈咒   # 按技能名也能找到英雄
-TantrumsOverlay.exe --codex --tab darkgift --turn 6          # 第 6 回合能出现的赐福
-TantrumsOverlay.exe --codex --fake-match 6 --banned 鱼人,龙  # 模拟对局（截图/调试，无需开游戏）
-TantrumsOverlay.exe --codex --tab timewarp --kind spell --query 鱼人
-TantrumsOverlay.exe --codex --shot out.png [--w 1320 --h 880] [--wait 1800] [--scroll 3200]
-TantrumsOverlay.exe --codex --art-cache <目录>  # 换一个补图缓存目录
-TantrumsOverlay.exe --codex --offline          # 不联网补图
+LuguanWang.exe --codex
+LuguanWang.exe --codex --tab minion --kind 5
+LuguanWang.exe --codex --tab minion --keyword 亡语
+LuguanWang.exe --codex --tab minion --tribe 中立
+LuguanWang.exe --codex --tab tavernspell --kind 4
+LuguanWang.exe --codex --tab hero --mode 双打
+LuguanWang.exe --codex --tab hero --kind 没伙伴
+LuguanWang.exe --codex --tab hero --query 大地祈咒   # 按技能名也能找到英雄
+LuguanWang.exe --codex --tab darkgift --turn 6          # 第 6 回合能出现的赐福
+LuguanWang.exe --codex --fake-match 6 --banned 鱼人,龙  # 模拟对局（截图/调试，无需开游戏）
+LuguanWang.exe --codex --tab timewarp --kind spell --query 鱼人
+LuguanWang.exe --codex --shot out.png [--w 1320 --h 880] [--wait 1800] [--scroll 3200]
+LuguanWang.exe --codex --art-cache <目录>  # 换一个补图缓存目录
+LuguanWang.exe --codex --offline          # 不联网补图
 ```
 
 `--keyword` 收中文的按钮名，也收快照里的英文名（`Battlecry`、`End of Turn`）；`--tribe` 收
@@ -202,7 +202,7 @@ GPL-3.0）；`--fake-match <回合>` 加 `--banned <种族>` 可以在不开游�
 
 旧缓存里只有 541 张中文渲染，其余是英文原图——法术、任务、英雄页整页英文。快照里每张卡都带
 着站点上的中文路径（`image`），所以缺图时就地 GET 一次，存到
-`%APPDATA%\TantrumsOverlay\art\<id>_full.webp`，之后和本地卡图一样走磁盘。取不到的卡记进
+`%APPDATA%\LuguanWang\art\<id>_full.webp`，之后和本地卡图一样走磁盘。取不到的卡记进
 一个集合不再重试，回退英文图。`--offline` 关掉整条路径。
 
 不等待下载。缺中文时立刻画英文原图（连英文都没有才画“纸”），下载完成后由 `Fetched` 事件

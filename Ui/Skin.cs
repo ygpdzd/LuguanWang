@@ -4,7 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace TantrumsOverlay.Ui
+namespace LuguanWang.Ui
 {
     /// <summary>
     /// The overlay's ink and paper.

@@ -5,7 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-namespace TantrumsOverlay.Ui.Codex
+namespace LuguanWang.Ui.Codex
 {
     /// <summary>
     /// The hover preview in a window of its own. A child of the codex panel is clipped at the

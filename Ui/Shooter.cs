@@ -5,7 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace TantrumsOverlay.Ui
+namespace LuguanWang.Ui
 {
     /// <summary>
     /// Renders the panels to a PNG without a game and without a screen.
@@ -16,7 +16,7 @@ namespace TantrumsOverlay.Ui
     /// installed — and so a regression in the skin shows up as a picture in a build log rather than
     /// in a player's screenshot.
     ///
-    /// Usage: TantrumsOverlay.exe --shot out.png [width] [height]
+    /// Usage: LuguanWang.exe --shot out.png [width] [height]
     /// </summary>
     internal static class Shooter
     {

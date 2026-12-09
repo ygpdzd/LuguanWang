@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Windows.Interop;
-using TantrumsOverlay.Diag;
-using TantrumsOverlay.Interop;
+using LuguanWang.Diag;
+using LuguanWang.Interop;
 
-namespace TantrumsOverlay.Overlay
+namespace LuguanWang.Overlay
 {
     /// <summary>
     /// Global hotkeys, registered on the overlay's own window handle.

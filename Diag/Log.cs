@@ -1,10 +1,10 @@
 using System;
 using System.IO;
 
-namespace TantrumsOverlay.Diag
+namespace LuguanWang.Diag
 {
     /// <summary>
-    /// One line per event, appended to %APPDATA%\TantrumsOverlay\overlay.log.
+    /// One line per event, appended to %APPDATA%\LuguanWang\overlay.log.
     ///
     /// An overlay that misbehaves on someone else's machine is almost undiagnosable by description
     /// ("it's not there"), so the decisions that lead to a hidden window — game not found, foreground
@@ -17,7 +17,7 @@ namespace TantrumsOverlay.Diag
         private const long Cap = 512 * 1024;
 
         public static string Path { get; } = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TantrumsOverlay", "overlay.log");
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LuguanWang", "overlay.log");
 
         public static void Write(string message)
         {

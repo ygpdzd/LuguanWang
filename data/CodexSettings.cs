@@ -2,10 +2,10 @@ using System;
 using System.IO;
 using System.Text.Json;
 
-namespace TantrumsOverlay.Data
+namespace LuguanWang.Data
 {
     /// <summary>
-    /// The codex's user preferences, persisted at %APPDATA%\TantrumsOverlay\settings.json. Plain
+    /// The codex's user preferences, persisted at %APPDATA%\LuguanWang\settings.json. Plain
     /// static fields: there is one codex per process and every reader wants the current values,
     /// so a change writes through immediately and the next launch picks the file up at load.
     /// Unknown keys in the file are ignored, and a missing or corrupt file falls back to defaults
@@ -37,7 +37,7 @@ namespace TantrumsOverlay.Data
         private static readonly string Path =
             System.IO.Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "TantrumsOverlay", "settings.json");
+                "LuguanWang", "settings.json");
 
         private static bool _loaded;
 

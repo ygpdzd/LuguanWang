@@ -12,11 +12,11 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Text.RegularExpressions;
-using TantrumsOverlay.Art;
-using TantrumsOverlay.Data;
-using TantrumsOverlay.Game;
+using LuguanWang.Art;
+using LuguanWang.Data;
+using LuguanWang.Game;
 
-namespace TantrumsOverlay.Ui.Codex
+namespace LuguanWang.Ui.Codex
 {
     /// <summary>
     /// The codex: every card the snapshot has, in sets, with a word filter, four narrowings that
@@ -995,26 +995,28 @@ namespace TantrumsOverlay.Ui.Codex
                 string window = card.GiftWindow;
                 if (cond != null || window != null)
                 {
-                    var giftFacts = new StackPanel
+                    var giftFacts = new Border
                     {
                         Margin = new Thickness(0, 8, 0, 0),
                         Background = Skin.Alpha(Skin.Gold, 0x14),
                         CornerRadius = new CornerRadius(6),
-                        Padding = new Thickness(9, 6, 9, 7)
+                        Padding = new Thickness(9, 6, 9, 7),
+                        Child = new StackPanel()
                     };
+                    var facts = (StackPanel)giftFacts.Child;
                     if (window != null)
                     {
                         var turnLine = new TextBlock { FontSize = 11.5, Margin = new Thickness(0, 0, 0, 3) };
                         turnLine.Inlines.Add(new Run("存在回合：") { Foreground = Skin.Muted });
                         turnLine.Inlines.Add(new Run(window) { Foreground = Skin.Accent });
-                        giftFacts.Children.Add(turnLine);
+                        facts.Children.Add(turnLine);
                     }
                     if (cond != null)
                     {
                         var condLine = new TextBlock { FontSize = 11.5 };
                         condLine.Inlines.Add(new Run("适用随从：") { Foreground = Skin.Muted });
                         condLine.Inlines.Add(new Run(cond) { Foreground = Skin.Accent });
-                        giftFacts.Children.Add(condLine);
+                        facts.Children.Add(condLine);
                     }
                     info.Children.Add(giftFacts);
                 }

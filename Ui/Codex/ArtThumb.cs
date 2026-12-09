@@ -3,10 +3,10 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using TantrumsOverlay.Art;
-using TantrumsOverlay.Data;
+using LuguanWang.Art;
+using LuguanWang.Data;
 
-namespace TantrumsOverlay.Ui.Codex
+namespace LuguanWang.Ui.Codex
 {
     /// <summary>
     /// One list row's thumbnail (or one card-view tile): the card's orig art — the unframed

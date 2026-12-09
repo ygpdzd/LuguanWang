@@ -5,10 +5,10 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using TantrumsOverlay.Art;
-using TantrumsOverlay.Data;
+using LuguanWang.Art;
+using LuguanWang.Data;
 
-namespace TantrumsOverlay.Ui.Codex
+namespace LuguanWang.Ui.Codex
 {
     /// <summary>
     /// The codex in a window of its own — what the tray opens, what the HUD's 图鉴 pill opens, and
@@ -33,7 +33,7 @@ namespace TantrumsOverlay.Ui.Codex
         public CodexWindow(CardStore store, ArtLoader art, bool compact = false)
         {
             _art = art;
-            Closed += (s, e) => TantrumsOverlay.Diag.Log.Write(
+            Closed += (s, e) => LuguanWang.Diag.Log.Write(
                 "codex closed: " + _art.Decodes + " decodes, " + _art.Fetches + " fetched, "
                 + _art.CachedCount + " cached, " + CardTile.Created + " tiles built");
 
@@ -127,7 +127,7 @@ namespace TantrumsOverlay.Ui.Codex
             Console.WriteLine("codex shot: " + full + " (" + w + "x" + h + ")");
             try
             {
-                TantrumsOverlay.Diag.Log.Write("codex ready: "
+                LuguanWang.Diag.Log.Write("codex ready: "
                     + Math.Round((DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds)
                     + " ms from process start");
             }

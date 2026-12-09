@@ -6,10 +6,10 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
-using TantrumsOverlay.Art;
-using TantrumsOverlay.Data;
+using LuguanWang.Art;
+using LuguanWang.Data;
 
-namespace TantrumsOverlay.Ui.Codex
+namespace LuguanWang.Ui.Codex
 {
     /// <summary>
     /// A minion as it stands on the board, built from the game's own layer assets: the orig art

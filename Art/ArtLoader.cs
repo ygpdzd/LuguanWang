@@ -6,14 +6,14 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using TantrumsOverlay.Data;
+using LuguanWang.Data;
 using System.Windows.Media.Imaging;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
-using TantrumsOverlay.Diag;
+using LuguanWang.Diag;
 
-namespace TantrumsOverlay.Art
+namespace LuguanWang.Art
 {
     /// <summary>
     /// Turns a card id into a small, frozen bitmap, off the UI thread.
@@ -92,7 +92,7 @@ namespace TantrumsOverlay.Art
             _origDir = !string.IsNullOrEmpty(_fetched)
                 ? Path.Combine(Path.GetDirectoryName(_fetched), "art-orig")
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "TantrumsOverlay", "art-orig");
+                    "LuguanWang", "art-orig");
             try { if (!_offline) Directory.CreateDirectory(_origDir); } catch { }
 
             try { if (!_offline) Directory.CreateDirectory(_fetched); } catch { }
@@ -112,7 +112,7 @@ namespace TantrumsOverlay.Art
                 PooledConnectionLifetime = TimeSpan.FromMinutes(5)
             };
             var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(7) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("TantrumsOverlay/0.9");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("LuguanWang/0.9");
             return client;
         }
 

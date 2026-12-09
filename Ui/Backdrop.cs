@@ -4,7 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
-namespace TantrumsOverlay.Ui
+namespace LuguanWang.Ui
 {
     /// <summary>
     /// A stand-in for the board: the game's own palette (dark green table, warm rim light) drawn with

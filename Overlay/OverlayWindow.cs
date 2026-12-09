@@ -2,10 +2,10 @@ using System;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
-using TantrumsOverlay.Diag;
-using TantrumsOverlay.Interop;
+using LuguanWang.Diag;
+using LuguanWang.Interop;
 
-namespace TantrumsOverlay.Overlay
+namespace LuguanWang.Overlay
 {
     /// <summary>
     /// The window the game sees and never notices.

@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace TantrumsOverlay.Interop
+namespace LuguanWang.Interop
 {
     /// <summary>
     /// The Win32 surface the overlay stands on. Deliberately small: an external overlay needs

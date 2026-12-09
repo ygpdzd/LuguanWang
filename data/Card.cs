@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 
-namespace TantrumsOverlay.Data
+namespace LuguanWang.Data
 {
     /// <summary>
     /// One card, as the site's snapshot describes it. Only the fields the codex actually uses are

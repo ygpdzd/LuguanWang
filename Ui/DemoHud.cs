@@ -5,7 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
-namespace TantrumsOverlay.Ui
+namespace LuguanWang.Ui
 {
     /// <summary>
     /// A demonstration board: four opponents, the turn, the tavern tier. The numbers are invented —

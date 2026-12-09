@@ -3,9 +3,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using TantrumsOverlay.Ui;
+using LuguanWang.Ui;
 
-namespace TantrumsOverlay.Ui
+namespace LuguanWang.Ui
 {
     /// <summary>
     /// The panels on their own, in a normal window, with no game attached.

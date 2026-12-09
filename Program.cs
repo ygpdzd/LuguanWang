@@ -6,14 +6,14 @@ using System.Threading;
 using SixLabors.ImageSharp.Processing;
 using System.Windows;
 using System.Windows.Threading;
-using TantrumsOverlay.Art;
-using TantrumsOverlay.Data;
-using TantrumsOverlay.Diag;
-using TantrumsOverlay.Ui;
-using TantrumsOverlay.Ui.Codex;
-using TantrumsOverlay.Ui.Match;
+using LuguanWang.Art;
+using LuguanWang.Data;
+using LuguanWang.Diag;
+using LuguanWang.Ui;
+using LuguanWang.Ui.Codex;
+using LuguanWang.Ui.Match;
 
-namespace TantrumsOverlay
+namespace LuguanWang
 {
     /// <summary>
     /// Entry point. Five modes, one exe:
@@ -38,7 +38,7 @@ namespace TantrumsOverlay
     /// </summary>
     internal static class Program
     {
-        private const string MutexName = @"Local\TantrumsOverlay.Single";
+        private const string MutexName = @"Local\LuguanWang.Single";
 
         [STAThread]
         private static int Main(string[] args)
@@ -52,7 +52,7 @@ namespace TantrumsOverlay
                     case "--preview": return RunPreview();
                     case "--help":
                     case "-h":
-                        Console.WriteLine("TantrumsOverlay [--codex | --preview | --shot <file.png> [w] [h]]");
+                        Console.WriteLine("LuguanWang [--codex | --preview | --shot <file.png> [w] [h]]");
                         Console.WriteLine("  --codex [--art <dir>] [--data <file>] [--tab <set>] [--kind <key>] [--turn N]");
                         Console.WriteLine("          [--mode solo|duo] [--keyword <word>] [--tribe <type>]");
                         Console.WriteLine("          [--query <text>] [--shot <png>] [--w N --h N --wait ms --scroll px]");
@@ -123,7 +123,7 @@ namespace TantrumsOverlay
                 Value(args, "--art") ?? DefaultArtRoot(),
                 Value(args, "--art-cache") ?? Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "TantrumsOverlay", "art"),
+                    "LuguanWang", "art"),
                 Array.IndexOf(args, "--offline") >= 0);
 
             string shot = Value(args, "--shot");
@@ -360,14 +360,15 @@ namespace TantrumsOverlay
             if (detail != null) panel.ShowDetailFor(detail);   // self-check: the reading sheet, without a mouse
         }
 
-        /// <summary>The old toolkit's art cache if it is there — this project is meant to replace it,
-        /// not to lose the 2,700 pictures it already downloaded.</summary>
+        /// <summary>The plugin's own art cache under %APPDATA%, seeded from the folder the
+        /// previous tool kept — this project replaces that tool without losing the thousands of
+        /// pictures it already downloaded.</summary>
         private static string DefaultArtRoot()
         {
-            string legacy = Path.Combine(
+            string cache = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "TantrumsBattlegroundsToolkit", "art-cache");
-            if (Directory.Exists(legacy)) return legacy;
+                "LuguanWang", "art-cache");
+            if (Directory.Exists(cache)) return cache;
             return Path.Combine(AppContext.BaseDirectory, "data", "art");
         }
 

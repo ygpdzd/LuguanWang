@@ -16,8 +16,8 @@
     <UseWindowsForms>true</UseWindowsForms>   <!-- NotifyIcon only; no WinForms window is ever shown -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>TantrumsOverlay</AssemblyName>
-    <RootNamespace>TantrumsOverlay</RootNamespace>
+    <AssemblyName>LuguanWang</AssemblyName>
+    <RootNamespace>LuguanWang</RootNamespace>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <ApplicationManifest>app.manifest</ApplicationManifest>

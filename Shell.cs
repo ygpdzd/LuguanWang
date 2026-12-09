@@ -1,12 +1,12 @@
 using System;
 using System.Windows;
 using System.Windows.Threading;
-using TantrumsOverlay.Diag;
-using TantrumsOverlay.Interop;
-using TantrumsOverlay.Overlay;
-using TantrumsOverlay.Ui;
+using LuguanWang.Diag;
+using LuguanWang.Interop;
+using LuguanWang.Overlay;
+using LuguanWang.Ui;
 
-namespace TantrumsOverlay
+namespace LuguanWang
 {
     /// <summary>
     /// Wires the parts together and owns their lifetime: one window, one set of hotkeys, one tray.
@@ -61,7 +61,7 @@ namespace TantrumsOverlay
             timer.Tick += (s, e) =>
             {
                 timer.Stop();
-                _tray.Balloon("Tantrums Overlay 已在托盘",
+                _tray.Balloon("炉管王已在托盘",
                     "炉石启动后叠加层会自动出现。F3 面板 · F4 交互 · F8 隐藏");
             };
             timer.Start();

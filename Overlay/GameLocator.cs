@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using TantrumsOverlay.Interop;
+using LuguanWang.Interop;
 
-namespace TantrumsOverlay.Overlay
+namespace LuguanWang.Overlay
 {
     /// <summary>
     /// Finds the game's window and keeps the handle warm.

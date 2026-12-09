@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 
-namespace TantrumsOverlay.Game
+namespace LuguanWang.Game
 {
     /// <summary>One lobby player: who they are, whose portrait sits on the leaderboard tile, and
     /// what tavern tier they are on. The hero id is the game's own card id (skin/gold normalized),
