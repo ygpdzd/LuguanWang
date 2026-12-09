@@ -50,6 +50,10 @@ drop policy if exists "games own read" on public.games;
 create policy "games own read" on public.games
     for select to authenticated using (auth.uid() = user_id);
 
+drop policy if exists "games own delete" on public.games;
+create policy "games own delete" on public.games
+    for delete to authenticated using (auth.uid() = user_id);
+
 drop policy if exists "plays own insert" on public.plays;
 create policy "plays own insert" on public.plays
     for insert to authenticated with check (auth.uid() = user_id);
@@ -61,6 +65,10 @@ create policy "plays own update" on public.plays
 drop policy if exists "plays own read" on public.plays;
 create policy "plays own read" on public.plays
     for select to authenticated using (auth.uid() = user_id);
+
+drop policy if exists "plays own delete" on public.plays;
+create policy "plays own delete" on public.plays
+    for delete to authenticated using (auth.uid() = user_id);
 
 -- ── 全服统计视图：只暴露聚合数字，看不到任何人的原始记录 ─────────────────────────
 -- 视图默认以属主权限运行，可以越过上面的行级权限，所以普通用户只能拿到这里给出的数字。
