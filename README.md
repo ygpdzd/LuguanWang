@@ -3,6 +3,11 @@
 游戏内叠加层工具的新起点：**.NET 9 + WPF，无 HDT、无 net472**。唯一的第三方包是
 `SixLabors.ImageSharp`——WPF 不能解 WebP，而卡图只有 WebP。
 
+> **来源与许可**：本项目的内存读取层（`Game/Mem.cs`、`Game/Mono.cs`，以及在其上改写的
+> `Game/MatchReader.cs`）源自 [RTantrumR/Tantrums-Battlegrounds-Toolkit](https://github.com/RTantrumR/Tantrums-Battlegrounds-Toolkit)
+> 的 MemSpike 模块。该项目以 **GPL v3** 授权，因此本项目同样以 **GPL v3** 发布（见 LICENSE）。
+> 图鉴、悬浮底座及其余部分是独立重写。
+
 这一版只做“底座”——所有难且容易做错的部分：透明穿透窗、逐像素 DPI 对齐、跟随游戏窗口、
 全局热键、托盘、离屏截图。面板里放的是示例数据，用来证明这块画布是通的。
 
