@@ -51,6 +51,7 @@ namespace LuguanWang
                     case "--codex": break;   // handled below, with the bare exe too
                     case "--shot": return Shooter.Run(args);
                     case "--preview": return RunPreview();
+                    case "--powerlog-replay": return RunPowerLogReplay(Value(args, "--in"));
                     case "--playlog-test": return RunPlayLogTest();
                     case "--help":
                     case "-h":
@@ -115,16 +116,52 @@ namespace LuguanWang
             return 0;
         }
 
-        /// <summary>Feed the play recorder a synthetic game — buy into hand, then over two shop
-        /// turns play one, sell one, cast one, upgrade one to golden; finish second — and print
-        /// the file it wrote. No Hearthstone needed.</summary>
+        /// <summary>Replay a real Power.log through the production tailer and print every
+        /// action it saw — the honest check that the parser reads the game's own dialect.</summary>
+        private static int RunPowerLogReplay(string path)
+        {
+            if (path == null || !File.Exists(path)) { Console.WriteLine("need --in <Power.log>"); return 1; }
+            var tailer = new Game.PowerLogTailer(Console.WriteLine);
+            tailer.AttachFile(path);
+            long last = -1;
+            while (true)
+            {
+                tailer.Pump();
+                var fi = new FileInfo(path);
+                if (fi.Length == last) break;               // the whole file has been parsed
+                last = fi.Length;
+            }
+            var counts = new Dictionary<string, int>();
+            while (tailer.Events.Count > 0)
+            {
+                var ev = tailer.Events.Dequeue();
+                counts.TryGetValue(ev.Kind, out int n);
+                counts[ev.Kind] = n + 1;
+                if (counts[ev.Kind] <= 4)
+                    Console.WriteLine($"{ev.Kind,-8} player={ev.Player} {ev.CardId}");
+            }
+            Console.WriteLine("--- totals ---");
+            foreach (var kv in counts) Console.WriteLine($"{kv.Key,-8} {kv.Value}");
+            return 0;
+        }
+
+        /// <summary>Feed the play recorder a synthetic game — a synthetic Power.log with the
+        /// game's real line formats (played, sold, cast, golden, an opponent's noise, a
+        /// PowerTaskList echo) plus the walk's memory states — and print the file it wrote.
+        /// No Hearthstone needed, and the parser is the production one.</summary>
         private static int RunPlayLogTest()
         {
-            var recorder = new Game.PlayRecorder(Console.WriteLine);
+            // ── the synthetic log: exact real formats from a live session ────────────────────
+            string tmp = Path.Combine(Path.GetTempPath(), "luguanwang-playlog-test.log");
+            File.WriteAllText(tmp, "D 22:47:34.8970107 GameState.DebugPrintPower() - CREATE_GAME\n");
+            var tailer = new Game.PowerLogTailer(Console.WriteLine);
+            tailer.AttachFile(tmp);
+            var recorder = new Game.PlayRecorder(Console.WriteLine, tailer);
 
             MatchState Live(int turn, bool combat)
             {
                 var s = new LuguanWang.Game.MatchState { Live = true, Turn = turn, Combat = combat, Duos = false };
+                s.LocalPlayerId = 2;
                 s.Players.Add(new Game.PlayerInfo { Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 0, Tier = turn });
                 return s;
             }
@@ -138,40 +175,66 @@ namespace LuguanWang
                 }
             }
 
+            void Log(params string[] lines)
+            {
+                File.AppendAllLines(tmp, lines);
+                tailer.Pump();
+            }
+
+            string G = "GameState.DebugPrintPower() - ";
+            string P = "PowerTaskList.DebugPrintPower() - ";   // the echo that must never count twice
+            string[] Created(int id, string card, string type) => new[] {
+                $"D 22:47:36.0000000 {G}FULL_ENTITY - Creating ID={id} CardID={card}",
+                $"D 22:47:36.0000000 {G}    tag=CONTROLLER value=2",
+                $"D 22:47:36.0000000 {G}    tag=CARDTYPE value={type}",
+                $"D 22:47:36.0000000 {G}    tag=ZONE value=HAND"
+            };
+
             var t1 = Live(1, false);
             Hand(t1, (11, "BGS_001", 1, false), (12, "BGS_002", 2, false),
-                      (13, "BGS_003", 3, false), (14, "BGS_004", 4, false), (17, "BGS_507", 2, true));
+                      (13, "BGS_003", 3, false), (17, "BGS_507", 2, true));
             recorder.Feed(t1);
 
-            // one played to the board (id 11 now sits in play), one sold (id 12 in the graveyard)
-            var t1b = Live(1, false);
-            Hand(t1b, (13, "BGS_003", 3, false), (14, "BGS_004", 4, false), (17, "BGS_507", 2, true));
-            t1b.LocalZones[13] = 3; t1b.LocalZones[14] = 3; t1b.LocalZones[17] = 3;
-            t1b.LocalZones[11] = 1;        // zone PLAY — played
-            t1b.LocalZones[12] = 4;        // zone GRAVEYARD — sold
-            recorder.Feed(t1b);
+            // shop turn 1 in the log: one played to the board, one sold, one opponent noise,
+            // and a PowerTaskList echo of it all
+            Log(Created(11, "BGS_001", "MINION"));
+            Log(Created(12, "BGS_002", "MINION"));
+            Log(Created(17, "BGS_507", "SPELL"));
+            Log(
+                $"D 22:47:40.1000000 {G}TAG_CHANGE Entity=[entityName=甲 id=11 zone=HAND zonePos=1 cardId=BGS_001 player=2] tag=ZONE value=PLAY",
+                $"D 22:47:41.2000000 {P}TAG_CHANGE Entity=[entityName=甲 id=11 zone=HAND zonePos=1 cardId=BGS_001 player=2] tag=ZONE value=PLAY",
+                $"D 22:47:42.3000000 {G}TAG_CHANGE Entity=[entityName=乙 id=12 zone=HAND zonePos=2 cardId=BGS_002 player=2] tag=ZONE value=GRAVEYARD",
+                $"D 22:47:43.4000000 {G}TAG_CHANGE Entity=[entityName=丙 id=99 zone=HAND zonePos=4 cardId=BGS_009 player=7] tag=ZONE value=GRAVEYARD");
 
-            // the fight, then a second shop turn: snapshot first, then the spell is cast
-            // (setaside), a pair goes golden
+            var t1b = Live(1, false);
+            Hand(t1b, (13, "BGS_003", 3, false), (17, "BGS_507", 2, true));
+            recorder.Feed(t1b);              // drains: played BGS_001, sold BGS_002 — nothing else
+
+            // the fight, then shop turn 2: the spell casts, a pair goes golden
             recorder.Feed(Live(1, true));
             var t2 = Live(2, false);
-            Hand(t2, (14, "BGS_004", 4, false), (13, "BGS_003", 3, false), (17, "BGS_507", 2, true));
-            recorder.Feed(t2);
+            Hand(t2, (13, "BGS_003", 3, false), (14, "BGS_004", 4, false));
+            recorder.Feed(t2);               // snapshot only — no log lines yet
 
-            // later the same shop turn: id 17 gone to setaside (cast), id 13 gone everywhere
-            // while a fresh same-card entity (18) is in hand — golden
+            Log(
+                $"D 22:48:50.0000000 {G}TAG_CHANGE Entity=[entityName=法术 id=17 zone=HAND zonePos=3 cardId=BGS_507 player=2] tag=ZONE value=GRAVEYARD",
+                $"D 22:48:51.0000000 {G}FULL_ENTITY - Creating ID=18 CardID=BGS_003_G",
+                $"D 22:48:51.0000000 {G}    tag=CONTROLLER value=2",
+                $"D 22:48:51.0000000 {G}    tag=CARDTYPE value=MINION",
+                $"D 22:48:51.0000000 {G}    tag=ZONE value=HAND");
+
             var t2b = Live(2, false);
-            Hand(t2b, (14, "BGS_004", 4, false), (18, "BGS_003", 3, false));
-            t2b.LocalZones[14] = 3; t2b.LocalZones[18] = 3;
-            t2b.LocalZones[17] = 5;        // zone SETASIDE — the spell settled there after casting
-            recorder.Feed(t2b);
+            Hand(t2b, (13, "BGS_003", 3, false), (14, "BGS_004", 4, false));
+            recorder.Feed(t2b);              // drains: cast BGS_507, golden BGS_003_G
 
             // game over: second place
             var over = new LuguanWang.Game.MatchState { Live = true, Turn = 2, Combat = false };
+            over.LocalPlayerId = 2;
             over.Players.Add(new Game.PlayerInfo { Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 2, Tier = 3 });
             recorder.Feed(over);
             recorder.Feed(null);   // client closed / back to menu: writes the final file
 
+            try { File.Delete(tmp); } catch { }
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "LuguanWang", "games");
             var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json") : Array.Empty<string>();

@@ -8,16 +8,18 @@ namespace LuguanWang.Game
     /// <summary>
     /// The play log: what a game was, and what happened to the hand during each shop turn.
     ///
-    /// One JSON file per game under <c>%APPDATA%\LuguanWang\games\</c>, written when the match
-    /// ends (and re-written after every turn, so a crash mid-game costs nothing). The file is
-    /// the whole product here — the statistics that will one day read it (per-card played rate,
-    /// average placement) need nothing but these files.
+    /// Two sources feed it, on one beat (the watcher's poll):
+    ///   • <see cref="PowerLogTailer"/> — the game's own action log, the precise source. Its
+    ///     zone moves carry entity, card and player, so a play is a play and a sell is a sell,
+    ///     at millisecond resolution.
+    ///   • the walk (memory) — the fallback. If the log gives nothing (log.config off, file
+    ///     moved), the hand diff still runs: a card that left the hand is played unless the
+    ///     destination map says otherwise. As soon as one own-player log event arrives, the
+    ///     diff stands down, so the two sources never double-count.
     ///
-    /// A card that left the hand between two polls is classified by where the entity went —
-    /// entity ids survive zone moves, so the destination map is the event stream:
-    /// play = 打出 (a spell likewise = 施放), graveyard/setaside = 卖出 (minions) or cast
-    /// residue (spells, which land in setaside when done), and a card gone from everywhere
-    /// while a same-card entity appeared in hand = 合成升金, not an action at all.
+    /// One JSON file per game under <c>%APPDATA%\LuguanWang\games\</c>, re-written every turn
+    /// (a crash mid-game costs nothing) and finalized on game end with hero, placement and tier.
+    /// The statistics read nothing but these files.
     /// </summary>
     internal sealed class PlayRecorder
     {
@@ -32,6 +34,15 @@ namespace LuguanWang.Game
         private readonly List<TurnLine> _turns = new List<TurnLine>();
         private int _place, _tier;
         private bool _duos;
+        private int _me;                      // the walk's local player id — the log's player ids speak it too
+        private PowerLogTailer _tailer;
+        private bool _logSource;              // the log delivered at least one own-player action this game
+
+        public PlayRecorder(Action<string> log, PowerLogTailer tailer = null)
+        {
+            _log = log;
+            _tailer = tailer;
+        }
 
         public sealed class TurnLine
         {
@@ -78,10 +89,34 @@ namespace LuguanWang.Game
             if (place > 0) _place = place;
             if (tier > 0) _tier = tier;
             _duos = state.Duos;
+            if (state.LocalPlayerId > 0) _me = state.LocalPlayerId;
+
+            // ── the precise source: the game's own action log ────────────────────────────────
+            if (_tailer != null)
+            {
+                bool recruit = state.Live && !state.Combat && state.Turn > 0 && _inGame;
+                while (_tailer.Events.Count > 0)
+                {
+                    var ev = _tailer.Events.Dequeue();
+                    if (!recruit) continue;                                  // combat moves are noise here
+                    if (ev.Player != 0 && _me > 0 && ev.Player != _me) continue;
+                    if (ev.Player == 0 && _me > 0 && _logSource) continue;   // an unknown seat, once we know better
+                    _logSource = true;
+                    var line = CurrentTurn(state.Turn);
+                    var list = ev.Kind == "played" ? line.Played
+                             : ev.Kind == "sold" ? line.Sold
+                             : ev.Kind == "cast" ? line.Cast : line.Golden;
+                    // the walk's hand snapshot knows the cost; the log knows the fact
+                    _hand.TryGetValue(ev.EntityId, out var known);
+                    list.Add(new PlayedCard { CardId = ev.CardId ?? known.CardId, Cost = known.Cost });
+                }
+            }
 
             // Hand diffs only count inside shop turns — the fight's copies never touch this hand,
             // but the turn counter moves under it, so gate on the recruit phase explicitly.
-            if (!state.Combat && state.Turn > 0)
+            // The fallback only runs while the log has said nothing this game; once it speaks,
+            // the diff stands down so one action is never written twice.
+            if (!_logSource && !state.Combat && state.Turn > 0)
             {
                 var now = new Dictionary<int, (string CardId, int Cost, bool Spell)>();
                 foreach (var c in state.Hand) now[c.EntityId] = (c.CardId, c.Cost, c.Spell);
@@ -144,6 +179,8 @@ namespace LuguanWang.Game
             _lastRecruitTurn = 0;
             _hand.Clear();
             _turns.Clear();
+            _me = 0;
+            _logSource = false;               // a fresh game lets the log prove itself again
             _log?.Invoke("play log: game started, hero " + hero);
         }
 

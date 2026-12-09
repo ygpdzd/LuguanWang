@@ -674,6 +674,7 @@ namespace LuguanWang.Game
     internal sealed class MatchWatcher : IDisposable
     {
         private readonly MatchReader _reader;
+        private readonly PowerLogTailer _power;
         private readonly PlayRecorder _recorder;
         private readonly Action<MatchState> _publish;
         private readonly Action<string> _log;
@@ -686,7 +687,8 @@ namespace LuguanWang.Game
             _publish = publish;
             _log = log;
             _reader = new MatchReader(log);
-            _recorder = new PlayRecorder(log);
+            _power = new PowerLogTailer(log);
+            _recorder = new PlayRecorder(log, _power);
         }
 
         public void Start()
@@ -700,6 +702,9 @@ namespace LuguanWang.Game
             if (Interlocked.Exchange(ref _busy, 1) == 1) return;
             try
             {
+                // The action log grows under our feet; eat it first, so the recorder drains it
+                // against the state the walk is about to produce — one beat, two sources.
+                _power?.Pump();
                 MatchState state = _reader.Read();
                 // The recorder eats every poll, throttled or not: a hand diff between two publishes
                 // is exactly the play it exists to catch.
