@@ -213,7 +213,6 @@ namespace LuguanWang.Game
             {
                 Process[] procs = Process.GetProcessesByName("Hearthstone")
                     .Concat(Process.GetProcessesByName("HearthstoneBeta"))
-                    .OrderBy(p => p.StartTime)
                     .ToArray();
                 if (procs.Length == 0) { Detach(); return null; }
                 using (procs[0])

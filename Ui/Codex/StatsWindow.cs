@@ -164,6 +164,9 @@ namespace LuguanWang.Ui.Codex
                 // sessions used to be shown in 最近对局 as fake games with hero ? / place 0.
                 return g != null && g.Final && g.Place >= 1 && g.Place <= 8
                     && !string.IsNullOrWhiteSpace(g.Hero) && g.Hero != "?"
+                    // A finished Battlegrounds match cannot normally have only the two setup
+                    // rounds used by the old recorder self-check. Ignore those stale probe files.
+                    && g.Turns != null && g.Turns.Count >= 3
                     && !IsSyntheticProbe(g) ? g : null;
             }
             catch { return null; }
