@@ -125,7 +125,7 @@ namespace LuguanWang.Ui.Codex
                     }
             }
             catch { /* 读不到就读不到了 */ }
-            _games = SortDesc(games);
+            _games = Deduplicate(SortDesc(games));
             Render();
         }
 
@@ -150,7 +150,7 @@ namespace LuguanWang.Ui.Codex
                     if (g != null) games.Add(g);
                 }
                 _status.Text = "云端 " + games.Count + " 局";
-                _games = SortDesc(games);
+                _games = Deduplicate(SortDesc(games));
                 Render();
             }));
         }
@@ -160,7 +160,11 @@ namespace LuguanWang.Ui.Codex
             try
             {
                 var g = JsonSerializer.Deserialize<GameDoc>(raw);
-                return g != null && g.Final ? g : null;            // 只算终局
+                // Only a confirmed Battlegrounds result is a game. Reader misses and aborted
+                // sessions used to be shown in 最近对局 as fake games with hero ? / place 0.
+                return g != null && g.Final && g.Place >= 1 && g.Place <= 8
+                    && !string.IsNullOrWhiteSpace(g.Hero) && g.Hero != "?"
+                    && !IsSyntheticProbe(g) ? g : null;
             }
             catch { return null; }
         }
@@ -169,6 +173,38 @@ namespace LuguanWang.Ui.Codex
             .OrderByDescending(g => DateTime.TryParse(g.StartedAt, CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var t) ? t : DateTime.MinValue)
             .ToList();
+
+        private static List<GameDoc> Deduplicate(List<GameDoc> games) => games
+            .GroupBy(GameKey, StringComparer.Ordinal)
+            .Select(g => g.OrderByDescending(x => DateTime.TryParse(x.StartedAt, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var t) ? t : DateTime.MinValue).First())
+            .OrderByDescending(g => DateTime.TryParse(g.StartedAt, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var t) ? t : DateTime.MinValue)
+            .ToList();
+
+        private static string GameKey(GameDoc g) => string.Join("|",
+            g.Hero ?? "", g.Duos ? "1" : "0", g.Place, g.Tier,
+            JsonSerializer.Serialize(g.Turns ?? new List<TurnDoc>()));
+
+        private static bool IsSyntheticProbe(GameDoc g)
+        {
+            // Older development builds wrote the built-in two-turn Barber probe into the real
+            // games folder. Keep it out of the user's history without rejecting a legitimate
+            // short match with a different hero or action set.
+            if (!string.Equals(g.Hero, "TB_BaconShop_HERO_Barber", StringComparison.Ordinal)
+                || g.Place != 2 || g.Tier != 3 || g.Turns == null || g.Turns.Count != 2)
+                return false;
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var turn in g.Turns)
+            {
+                foreach (var c in turn.Played ?? new List<CardRef>()) ids.Add(c.CardId ?? "");
+                foreach (var c in turn.Sold ?? new List<CardRef>()) ids.Add(c.CardId ?? "");
+                foreach (var c in turn.Cast ?? new List<CardRef>()) ids.Add(c.CardId ?? "");
+                foreach (var c in turn.Golden ?? new List<CardRef>()) ids.Add(c.CardId ?? "");
+            }
+            return ids.Count > 0 && ids.All(id => id is "BGS_001" or "BGS_002" or "BGS_003"
+                or "BGS_003_G" or "BGS_005" or "BGS_507");
+        }
 
         // ── 渲染 ────────────────────────────────────────────────────────────────────────
 

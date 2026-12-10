@@ -30,7 +30,7 @@ namespace LuguanWang.Ui.Codex
         /// shutting the tool down (the HUD blocks keep running).</summary>
         public bool HideOnClose;
 
-        public CodexWindow(CardStore store, ArtLoader art, bool compact = false)
+        public CodexWindow(CardStore store, ArtLoader art, bool compact = false, bool watchMatch = true)
         {
             _art = art;
             Closed += (s, e) => LuguanWang.Diag.Log.Write(
@@ -47,7 +47,7 @@ namespace LuguanWang.Ui.Codex
             UseLayoutRounding = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
-            _panel = new CodexPanel(store, art, compact: compact);
+            _panel = new CodexPanel(store, art, compact: compact, watchMatch: watchMatch);
             _root = new Border
             {
                 Background = Skin.Paper,   // the game's carved oak, edge to edge
@@ -62,6 +62,7 @@ namespace LuguanWang.Ui.Codex
                 e.Cancel = true;
                 Hide();
             };
+            Closed += (s, e) => _panel.Dispose();
 
             // HideOnClose above calls Hide() rather than Close(), and the tray can fold the codex
             // without either event. Visibility is the one signal every path shares.

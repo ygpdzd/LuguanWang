@@ -167,7 +167,7 @@ namespace LuguanWang.Ui.Codex
         private MatchWatcher _watcher;
         private string _wallKey = "", _headerKey = "";
 
-        public CodexPanel(CardStore store, ArtLoader art, bool compact = false)
+        public CodexPanel(CardStore store, ArtLoader art, bool compact = false, bool watchMatch = true)
         {
             _store = store;
             _art = art;
@@ -333,10 +333,13 @@ namespace LuguanWang.Ui.Codex
             // The live client, when there is one, is read once a second on its own thread and the
             // panel is told on the dispatcher, only when something moved. A --fake-match run takes
             // the flag before the first poll can publish, so a screenshot needs no game.
-            _watcher = new MatchWatcher(
-                state => Dispatcher.BeginInvoke(new Action(() => OnMatchState(state)), DispatcherPriority.Background),
-                message => Diag.Log.Write("codex match: " + message));
-            _watcher.Start();
+            if (watchMatch)
+            {
+                _watcher = new MatchWatcher(
+                    state => Dispatcher.BeginInvoke(new Action(() => OnMatchState(state)), DispatcherPriority.Background),
+                    message => Diag.Log.Write("codex match: " + message));
+                _watcher.Start();
+            }
 
             RefreshChips();
             Rebuild();
@@ -2250,6 +2253,22 @@ namespace LuguanWang.Ui.Codex
         /// <summary>The last state fed in — the demo path reads the fake match back out of here so
         /// the floating blocks show exactly what the codex wall shows.</summary>
         public MatchState CurrentMatch => _match;
+
+        public void OpenStandalone()
+        {
+            try
+            {
+                var window = new CodexWindow(_store, _art, watchMatch: false);
+                window.Show();
+            }
+            catch { }
+        }
+
+        public void Dispose()
+        {
+            _watcher?.Dispose();
+            _watcher = null;
+        }
 
         private void ApplyMatch(MatchState state)
         {

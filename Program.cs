@@ -153,10 +153,11 @@ namespace LuguanWang
         {
             // ── the synthetic log: exact real formats from a live session ────────────────────
             string tmp = Path.Combine(Path.GetTempPath(), "luguanwang-playlog-test.log");
+            string testGames = Path.Combine(Path.GetTempPath(), "luguanwang-playlog-games-" + Guid.NewGuid().ToString("N"));
             File.WriteAllText(tmp, "D 22:47:34.8970107 GameState.DebugPrintPower() - CREATE_GAME\n");
             var tailer = new Game.PowerLogTailer(Console.WriteLine);
             tailer.AttachFile(tmp);
-            var recorder = new Game.PlayRecorder(Console.WriteLine, tailer);
+            var recorder = new Game.PlayRecorder(Console.WriteLine, tailer, testGames);
 
             MatchState Live(int turn, bool combat)
             {
@@ -235,13 +236,12 @@ namespace LuguanWang
             recorder.Feed(null);   // client closed / back to menu: writes the final file
 
             try { File.Delete(tmp); } catch { }
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "LuguanWang", "games");
-            var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json") : Array.Empty<string>();
+            var files = Directory.Exists(testGames) ? Directory.GetFiles(testGames, "*.json") : Array.Empty<string>();
             if (files.Length == 0) { Console.WriteLine("playlog test: no file written"); return 1; }
             string last = files[files.Length - 1];
             Console.WriteLine("playlog test: " + last);
             Console.WriteLine(File.ReadAllText(last));
+            try { Directory.Delete(testGames, true); } catch { }
             return 0;
         }
 
@@ -344,7 +344,9 @@ namespace LuguanWang
             // ── HUD mode: the match split into floating blocks over the game — 英雄 left, 名次
             //    bottom-left, 计数 bottom-right, 图鉴 top-right. The codex itself is not a window:
             //    the pill unfolds it over the game's right column and folds it back.
-            var panel = new CodexPanel(store, art, compact: true);
+            // MatchHud owns the single live watcher in HUD mode. Starting the panel's watcher too
+            // duplicates game records and makes the HUD receive competing snapshots.
+            var panel = new CodexPanel(store, art, compact: true, watchMatch: false);
             panel.ShowRivals = false;   // the left strip already carries the lobby's heroes
             ApplyPanelArgs(args, panel);
             var hud = new MatchHud(store, art, panel);

@@ -24,6 +24,7 @@ namespace LuguanWang.Game
     internal sealed class PlayRecorder
     {
         private readonly Action<string> _log;
+        private readonly string _gamesDirectory;
 
         private bool _inGame;
         private DateTime _start;
@@ -38,10 +39,11 @@ namespace LuguanWang.Game
         private PowerLogTailer _tailer;
         private bool _logSource;              // the log delivered at least one own-player action this game
 
-        public PlayRecorder(Action<string> log, PowerLogTailer tailer = null)
+        public PlayRecorder(Action<string> log, PowerLogTailer tailer = null, string gamesDirectory = null)
         {
             _log = log;
             _tailer = tailer;
+            _gamesDirectory = gamesDirectory;
         }
 
         public sealed class TurnLine
@@ -94,9 +96,17 @@ namespace LuguanWang.Game
                     hero = p.HeroCardId; place = p.Place; tier = p.Tier;
                     break;
                 }
-            if (hero == null) hero = "?";
+            // A transient reader miss is not a new game. Do not start or finalize a record until
+            // a real local hero is known; this prevents one match becoming many ?/place=0 files.
+            if (string.IsNullOrEmpty(hero) || hero == "?")
+            {
+                if (!_inGame) return;
+                hero = _hero;
+            }
 
-            if (!_inGame || hero != _hero)
+            if (!_inGame)
+                StartGame(hero, state.Duos);
+            else if (!string.IsNullOrEmpty(hero) && hero != "?" && _hero != hero)
                 StartGame(hero, state.Duos);
 
             if (place > 0) _place = place;
@@ -211,13 +221,18 @@ namespace LuguanWang.Game
         {
             if (!_inGame) return;
             _inGame = false;
-            Save(final: true);
-            _log?.Invoke("play log: game ended, " + _turns.Count + " turns -> " + FilePath());
+            if (!string.IsNullOrEmpty(_hero) && _hero != "?" && _place > 0)
+            {
+                Save(final: true);
+                _log?.Invoke("play log: game ended, " + _turns.Count + " turns -> " + FilePath());
+            }
+            else
+                _log?.Invoke("play log: discarded incomplete game");
         }
 
         private string FilePath()
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            string dir = _gamesDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "LuguanWang", "games");
             try { Directory.CreateDirectory(dir); } catch { }
             return Path.Combine(dir, _start.ToString("yyyyMMdd_HHmmss") + ".json");
@@ -241,7 +256,7 @@ namespace LuguanWang.Game
                 };
                 File.WriteAllText(FilePath(), JsonSerializer.Serialize(doc,
                     new JsonSerializerOptions { WriteIndented = true }));
-                if (final) Cloud.CloudSync.EnqueueGame(FilePath());   // 数据共建：终局入队上传
+                if (final && _gamesDirectory == null) Cloud.CloudSync.EnqueueGame(FilePath());
             }
             catch (Exception e)
             {

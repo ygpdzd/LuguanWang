@@ -308,7 +308,7 @@ namespace LuguanWang.Ui.Match
         private readonly CodexPanel _panel;
         private readonly CodexOverlayWindow _codex;
         private readonly GameLocator _locator = new GameLocator("Hearthstone", "HearthstoneBeta");
-        private readonly HudBlockWindow _heroes, _score, _stats, _pill;
+        private readonly HudBlockWindow _heroes, _score, _stats, _effects, _pill;
         private readonly HudBlockWindow[] _blocks;
         private readonly DispatcherTimer _follow;
         private MatchWatcher _watcher;
@@ -366,10 +366,11 @@ namespace LuguanWang.Ui.Match
             _score = new HudBlockWindow(HudBlockWindow.Seat.BottomLeft, null, "你的名次", positionKey: "score");
             // The disconnect control lives in this block; its default is deliberately top-left.
             _stats = new HudBlockWindow(HudBlockWindow.Seat.TopLeft, null, "对局数值 · 点法强/宝石/元素跳转图鉴", positionKey: "stats");
+            _effects = new HudBlockWindow(HudBlockWindow.Seat.TopCenter, null, "对局效果 · 法强/鲜血宝石/元素", positionKey: "effects");
             _pill = new HudBlockWindow(HudBlockWindow.Seat.TopRight, BuildPill(), "打开/拖动图鉴", bare: true, positionKey: "pill");
             _pill.ClickAction = () => OpenCodex();   // press-release clicks, press-move drags
             _pill.ShowInTaskbar = true;   // the one always-present surface: an anchor in the taskbar
-            _blocks = new[] { _heroes, _score, _stats, _pill };
+            _blocks = new[] { _heroes, _score, _stats, _effects, _pill };
 
             // The codex header's 收起 folds back to the pill — the same contract as the toggle.
             _panel.SetCollapse(CloseCodex);
@@ -384,6 +385,7 @@ namespace LuguanWang.Ui.Match
             BuildTray();
             // Keep the main actions discoverable while the reader is attaching to Hearthstone.
             RebuildStats(null);
+            RebuildEffects(null);
             _follow.Start();
             if (IdleShotPath != null)
             {
@@ -453,7 +455,7 @@ namespace LuguanWang.Ui.Match
                 return;
             }
             _watcher = new MatchWatcher(
-                state => Dispatcher.CurrentDispatcher.BeginInvoke(
+                state => Application.Current.Dispatcher.BeginInvoke(
                     new Action(() => Update(state)), DispatcherPriority.Background),
                 LuguanWang.Diag.Log.Write);
             _watcher.Start();
@@ -492,9 +494,9 @@ namespace LuguanWang.Ui.Match
             };
             idleItem.CheckedChanged += (s, e) => Idle = idleItem.Checked;
             menu.Items.Add(idleItem);
+            menu.Items.Add("打开控制中心", null, (s, e) => SettingsWindow.ShowFor(_panel));
             menu.Items.Add("打开图鉴", null, (s, e) => OpenCodex());
             menu.Items.Add("我的战绩", null, (s, e) => StatsWindow.ShowFor(_panel));
-            menu.Items.Add("设置", null, (s, e) => SettingsWindow.ShowFor(_panel));
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add("退出悬浮块", null, (s, e) => System.Windows.Application.Current.Shutdown());
 
@@ -523,7 +525,7 @@ namespace LuguanWang.Ui.Match
             };
             _tray.MouseUp += (s, e) =>
             {
-                if (e.Button == System.Windows.Forms.MouseButtons.Left) OpenCodex();
+                if (e.Button == System.Windows.Forms.MouseButtons.Left) SettingsWindow.ShowFor(_panel);
             };
         }
 
@@ -569,6 +571,7 @@ namespace LuguanWang.Ui.Match
             RebuildHeroes(state);
             RebuildScore(state);
             RebuildStats(state);
+            RebuildEffects(state);
         }
 
         /// <summary>The lobby strip: one vertical column down the board's left blank area, each
@@ -724,17 +727,11 @@ namespace LuguanWang.Ui.Match
         /// that answer "what should I buy" jump into the codex drawer that would answer it.</summary>
         private void RebuildStats(MatchState m)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var row = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 580 };
             if (m is { Live: true } live)
             {
                 if (live.Turn > 0)
                     row.Children.Add(Chip($"第 {live.Turn} 回合 · {(live.Combat ? "战斗" : "招募")} · {(live.Duos ? "双打" : "单打")}", null));
-                if (live.SpellAttack != 0 || live.SpellHealth != 0)
-                    row.Children.Add(Chip($"法强 +{live.SpellAttack}/+{live.SpellHealth}", () => OpenCodex("tavernspell")));
-                if (live.GemAttack != 0 || live.GemHealth != 0)
-                    row.Children.Add(Chip($"宝石 +{live.GemAttack}/+{live.GemHealth}", () => OpenCodex("Quilboar", tribe: true)));
-                if (live.ElementalAttack != 0 || live.ElementalHealth != 0)
-                    row.Children.Add(Chip($"元素 +{live.ElementalAttack}/+{live.ElementalHealth}", () => OpenCodex("Elemental", tribe: true)));
                 if (live.GoldNextTurn != 0)
                     row.Children.Add(Chip("下回合 +" + live.GoldNextTurn + " 金", null));
                 if (live.Gold > 0)
@@ -771,6 +768,7 @@ namespace LuguanWang.Ui.Match
                 ShowDisconnectResult(result.Success ? "已拔线" : "拔线失败");
                 if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
             }
+
             catch (Exception ex)
             {
                 _tray?.ShowBalloonTip(2500, "拔线失败", ex.Message, System.Windows.Forms.ToolTipIcon.Error);
@@ -782,6 +780,20 @@ namespace LuguanWang.Ui.Match
             {
                 Interlocked.Exchange(ref _disconnecting, 0);
             }
+        }
+
+        private void RebuildEffects(MatchState m)
+        {
+            if (m is not { Live: true })
+            {
+                _effects.SetBody(null);
+                return;
+            }
+            var row = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 620 };
+            row.Children.Add(Chip($"法强 +{m.SpellAttack}/+{m.SpellHealth}", () => OpenCodex("tavernspell")));
+            row.Children.Add(Chip("宝石 +" + (1 + m.GemAttack) + "/+" + (1 + m.GemHealth), () => OpenCodex("Quilboar", tribe: true)));
+            row.Children.Add(Chip($"元素 +{m.ElementalAttack}/+{m.ElementalHealth}", () => OpenCodex("Elemental", tribe: true)));
+            _effects.SetBody(row);
         }
 
         private void ShowDisconnectResult(string label)

@@ -43,6 +43,7 @@ namespace LuguanWang.Data
         public static double? HudHeroesX, HudHeroesY;
         public static double? HudScoreX, HudScoreY;
         public static double? HudStatsX, HudStatsY;
+        public static double? HudEffectsX, HudEffectsY;
         public static double? HudPillX, HudPillY;
 
         private static readonly string Path =
@@ -98,6 +99,7 @@ namespace LuguanWang.Data
                 LoadPosition(doc.RootElement, "heroes", out HudHeroesX, out HudHeroesY);
                 LoadPosition(doc.RootElement, "score", out HudScoreX, out HudScoreY);
                 LoadPosition(doc.RootElement, "stats", out HudStatsX, out HudStatsY);
+                LoadPosition(doc.RootElement, "effects", out HudEffectsX, out HudEffectsY);
                 LoadPosition(doc.RootElement, "pill", out HudPillX, out HudPillY);
             }
             catch { /* a corrupt file is a file without opinions */ }
@@ -120,6 +122,7 @@ namespace LuguanWang.Data
                     heroes = new { x = HudHeroesX, y = HudHeroesY },
                     score = new { x = HudScoreX, y = HudScoreY },
                     stats = new { x = HudStatsX, y = HudStatsY },
+                    effects = new { x = HudEffectsX, y = HudEffectsY },
                     pill = new { x = HudPillX, y = HudPillY }
                 });
                 File.WriteAllText(Path, json);
@@ -135,6 +138,7 @@ namespace LuguanWang.Data
                 case "heroes": px = HudHeroesX; py = HudHeroesY; break;
                 case "score": px = HudScoreX; py = HudScoreY; break;
                 case "stats": px = HudStatsX; py = HudStatsY; break;
+                case "effects": px = HudEffectsX; py = HudEffectsY; break;
                 case "pill": px = HudPillX; py = HudPillY; break;
             }
             x = px ?? 0;
@@ -150,6 +154,7 @@ namespace LuguanWang.Data
                 case "heroes": HudHeroesX = x; HudHeroesY = y; break;
                 case "score": HudScoreX = x; HudScoreY = y; break;
                 case "stats": HudStatsX = x; HudStatsY = y; break;
+                case "effects": HudEffectsX = x; HudEffectsY = y; break;
                 case "pill": HudPillX = x; HudPillY = y; break;
                 default: return;
             }

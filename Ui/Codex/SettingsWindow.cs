@@ -31,7 +31,7 @@ namespace LuguanWang.Ui.Codex
         private SettingsWindow(CodexPanel panel)
         {
             _panel = panel;
-            Title = "炉管王 · 设置";
+            Title = "炉管王 · 控制中心";
             Width = 330;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -51,10 +51,16 @@ namespace LuguanWang.Ui.Codex
             var rows = new StackPanel { Margin = new Thickness(16) };
             rows.Children.Add(new TextBlock
             {
-                Text = "设置",
+                Text = "控制中心",
                 FontSize = 14,
                 FontWeight = FontWeights.SemiBold
             });
+            var links = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+            links.Children.Add(Chip("历史战绩", false, () => StatsWindow.ShowFor(_panel)));
+            var codex = Chip("打开图鉴", false, () => _panel.OpenStandalone());
+            codex.Margin = new Thickness(8, 0, 0, 0);
+            links.Children.Add(codex);
+            rows.Children.Add(links);
             rows.Children.Add(Row("视图", "列表", "卡片",
                 _panel.View == "list", _panel.View == "card",
                 list => _panel.ApplyView(list ? "list" : "card")));
@@ -68,6 +74,13 @@ namespace LuguanWang.Ui.Codex
             rows.Children.Add(ChoicesRow("法术每行", PerRow(),
                 CodexSettings.ColumnsSpell, value => _panel.ApplyColumns(CodexSettings.ColumnsMinion, value)));
             rows.Children.Add(OrderRow());
+            rows.Children.Add(new TextBlock
+            {
+                Text = "账号管理",
+                FontSize = 11,
+                Foreground = Skin.Muted,
+                Margin = new Thickness(0, 14, 0, 6)
+            });
             rows.Children.Add(CloudRow());
             Content = rows;
         }

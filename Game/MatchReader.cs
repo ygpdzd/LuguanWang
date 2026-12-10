@@ -211,7 +211,10 @@ namespace LuguanWang.Game
         {
             try
             {
-                Process[] procs = Process.GetProcessesByName("Hearthstone");
+                Process[] procs = Process.GetProcessesByName("Hearthstone")
+                    .Concat(Process.GetProcessesByName("HearthstoneBeta"))
+                    .OrderBy(p => p.StartTime)
+                    .ToArray();
                 if (procs.Length == 0) { Detach(); return null; }
                 using (procs[0])
                 {
@@ -293,7 +296,10 @@ namespace LuguanWang.Game
                         var tags = Tags(m, player);
                         long local = m.FieldAddr(player, "m_local");
                         long side = m.FieldAddr(player, "m_side");
-                        bool isLocal = local != 0 && (m.M.I32(local) & 0xFF) != 0;
+                        // The client sometimes drops m_local on the friendly Player during the
+                        // lobby transition. The watched side remains authoritative in that case.
+                        bool isLocal = (local != 0 && (m.M.I32(local) & 0xFF) != 0)
+                            || (side != 0 && m.M.I32(side) == SideFriendly);
                         if (isLocal)
                         {
                             state.LocalPlayerId = kv.Key;
@@ -310,7 +316,7 @@ namespace LuguanWang.Game
                             tags.TryGetValue(TagGoldNextTurn, out state.GoldNextTurn);
                             if (tags.TryGetValue(TagTechLevel, out int lt)) state.Tier = lt;
                         }
-                        else if (side != 0 && m.M.I32(side) == SideFriendly)
+                        else
                             mapOpponent = kv.Key;
                     }
                     if (nextOpponent > 0) state.OpponentPlayerId = nextOpponent;
@@ -334,6 +340,10 @@ namespace LuguanWang.Game
                         heroes = SeatsFromEntities(m, state);
                         CaptureBoards(state, setup);
                         CaptureHand(state);
+                        // The HUD selects the player's own seat and counters through this flag.
+                        // Seats are assembled from hero entities after the Player map is read.
+                        foreach (var player in state.Players)
+                            player.Local = player.PlayerId == state.LocalPlayerId;
                         // Every state carries the boards fought so far, not just this walk's: the
                         // strip shows "last time" between fights too, when nothing is being captured.
                         foreach (var kv in _boards)
@@ -355,8 +365,20 @@ namespace LuguanWang.Game
                             if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(hero))
                                 roster[hero] = name;
                             var byKey = state.Players.Find(p => p.PlayerId == kv.Key);
-                            if (byKey != null && !string.IsNullOrEmpty(name) && string.IsNullOrEmpty(byKey.Name))
+                            if (byKey == null)
+                            {
+                                byKey = new PlayerInfo
+                                {
+                                    PlayerId = kv.Key,
+                                    Local = kv.Key == state.LocalPlayerId,
+                                    HeroCardId = hero
+                                };
+                                state.Players.Add(byKey);
+                            }
+                            if (!string.IsNullOrEmpty(name) && string.IsNullOrEmpty(byKey.Name))
                                 byKey.Name = name;
+                            if (string.IsNullOrEmpty(byKey.HeroCardId))
+                                byKey.HeroCardId = hero;
                         }
                         catch { }
                     }
@@ -589,7 +611,7 @@ namespace LuguanWang.Game
                     _teammate[pid] = mate;                        // latched for the whole game
                 if (!tags.TryGetValue(TagCardType, out int type) || type != CardTypeHero) continue;
                 if (e.CardId.StartsWith("TB_BaconShopBob", StringComparison.Ordinal)) continue;
-                if (!tags.TryGetValue(TagPlace, out int place) || place <= 0) continue;
+                tags.TryGetValue(TagPlace, out int place);
                 if (tags.TryGetValue(TagTechLevel, out int t) && t >= 1 && t <= 7) _tiers[pid] = t;
                 if (tags.TryGetValue(TagHealth, out int hp) && hp - (tags.TryGetValue(TagDamage, out int d) ? d : 0) <= 0)
                     _dead.Add(pid);
@@ -608,6 +630,7 @@ namespace LuguanWang.Game
                     .First();
                 var info = state.Players.Find(p => p.PlayerId == pid);
                 if (info == null) { info = new PlayerInfo { PlayerId = pid }; state.Players.Add(info); }
+                info.Local = pid == state.LocalPlayerId;
                 if (string.IsNullOrEmpty(info.HeroCardId) && _entities.TryGetValue(best.Id, out var ent)
                     && !string.IsNullOrEmpty(ent.CardId))
                 { info.HeroCardId = NormHero(ent.CardId); heroes++; }
@@ -681,6 +704,7 @@ namespace LuguanWang.Game
         private Timer _timer;
         private string _lastKey;
         private int _busy;
+        private int _missingReads;
 
         public MatchWatcher(Action<MatchState> publish, Action<string> log)
         {
@@ -706,10 +730,24 @@ namespace LuguanWang.Game
                 // against the state the walk is about to produce — one beat, two sources.
                 _power?.Pump();
                 MatchState state = _reader.Read();
+                if (state == null)
+                {
+                    // A memory attach or scene transition can produce one empty read. Do not
+                    // close a game record or hide the HUD on that single transient miss.
+                    if (++_missingReads < 3) return;
+                    _recorder?.Feed(null);
+                    if (_lastKey != "")
+                    {
+                        _lastKey = "";
+                        _publish?.Invoke(null);
+                    }
+                    return;
+                }
+                _missingReads = 0;
                 // The recorder eats every poll, throttled or not: a hand diff between two publishes
                 // is exactly the play it exists to catch.
                 _recorder?.Feed(state);
-                string key = state == null ? "" : state.WallKey() + "#" + state.HeaderKey();
+                string key = state.WallKey() + "#" + state.HeaderKey();
                 if (key != _lastKey)
                 {
                     _lastKey = key;
