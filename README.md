@@ -11,6 +11,19 @@ DPI 对齐、全局热键、托盘、离屏截图。
 > `Game/MatchReader.cs`）源自 [RTantrumR/Tantrums-Battlegrounds-Toolkit](https://github.com/RTantrumR/Tantrums-Battlegrounds-Toolkit)
 > 的 MemSpike 模块。该项目以 **GPL v3** 授权，因此本项目同样以 **GPL v3** 发布（见 LICENSE）。
 > 图鉴、悬浮底座及其余部分是独立重写。
+> 对手战队的关键词透明层（`data/board/` 中的嘲讽、圣盾、复生等 PNG）
+> 也取自该项目的 [BoardCaptures](https://github.com/RTantrumR/Tantrums-Battlegrounds-Toolkit/tree/master/tools/BoardCaptures)：
+> 它们由 HS_CardExtractor 分层截取炉石随从渲染后缩放得到，同样按 GPL v3 使用。
+> 新关键词“坚韧”使用游戏实体标签 `KEYWORD_RESILIENT`（4983）识别。
+> 坚韧图层取自本机炉石 `Card_Play_Ally_Resilient` 预制体引用的
+> `DamageShield_Bubble2Minion2`、`DamageShield_GlowMinion2` 和
+> `GenFX_DivineShield_Mask2` 纹理，按随从卡面比例合成。游戏内的材质滚动与粒子动画
+> 未包含在静态战队预览中。`BloodSplatR` 仅用于坚韧减伤时的伤害飘字。
+> 风怒待机特效取自本机炉石 `Card_Play_Ally_WindFury_Idle` 的 `WindCurl3`、
+> `WindCurl3b` 网格和 `FX_Wind1` 纹理。`tools/generate_windfury_frames.py` 将
+> `FX_WindFuryCurlsIdle` 与 `FX_WindFuryCurlsIdle2` 的 U 坐标滚动预渲染为两张帧图；
+> 界面分别以 7 秒、8 秒循环播放；从网格中保留一道较厚的主风痕和两道较轻的风痕，
+> 风卷轮廓保持在原位。悬浮组件由托盘管理，不占任务栏按钮。
 
 这一版把图鉴做完整了，统计还在路上（见文末「计划中」）。
 
@@ -175,6 +188,16 @@ IPv4 TCP 连接，并删除最新的一条连接，参考 HDT 的 `SetTcpEntry(D
 兜底），等级徽章在 `data/tiers/`，种族图标在 `data/tribes/`。
 卡图默认读 `%APPDATA%\LuguanWang\art-cache`（迁移自旧工具缓存，`--art <目录>` 可改）。
 
+## 控制中心与战绩
+
+点击托盘图标打开控制中心，在同一窗口内切换总览、图鉴、历史战绩、设置和账号。对局中的贴屏图鉴仍可单独显示在游戏旁。历史战绩默认读取本地 `%APPDATA%\LuguanWang\games`，账号绑定后还可查看自己的云端记录。
+
+新记录保存每局达到的最晚回合。平均回合按这个数字计算；旧记录若只保存了操作，则以最后一个有操作的回合估算，完全没有回合数据的记录不参与平均回合。点开对局可拖动时间轴，按记录到的顺序查看卡图、操作和各回合可见对手的等级与三连数。与自己交战时能读取到的对手战队也会以卡图保存。历史记录缺失的回合信息无法事后补出；时间轴是记录回看，不是完整的游戏录像。
+
+新版还从 `Power.log` 的 `GameState` 触发块记录己方卡牌和英雄技能的效果触发，在对局详情汇总次数，并将每次触发放入时间轴。仅当日志明确包含触发块和己方玩家编号时计数；没有对应日志的旧对局和无法确认来源的效果不会推算。
+
+账号页的“共享我的历史战绩”默认关闭。明确开启并填写公开昵称后，其他已登录用户可从对手记录中按昵称查找已公开的终局记录。公开数据只包含本人名次及操作，不包含同局其他玩家的姓名和战队。昵称未与战网身份绑定，同名玩家无法可靠区分。撤销公开会删除该账号已公开的记录；失败时会保留待重试状态。部署此功能前，需由数据库管理员在 Supabase SQL Editor 执行 [public_history_migration.sql](public_history_migration.sql)，否则公开和查询会显示 HTTP 错误。
+
 ```
 LuguanWang.exe --codex
 LuguanWang.exe --codex --tab minion --kind 5
@@ -265,3 +288,14 @@ GPL-3.0）；`--fake-match <回合>` 加 `--banned <种族>` 可以在不开游�
 
 每局每回合记录打出的牌，攒够数据后做卡牌出场率 / 平均名次 / 胜率贡献。路径：对局结束时把
 本局的「回合 → 打出的卡」时间线落盘到 `%APPDATA%\LuguanWang\games\`，跨局汇总出统计。
+# 原版回放
+
+路管网的历史战绩支持调用 HS Replay Watcher 的原始数据回放。Watcher 负责录制炉石客户端与游戏服务器之间的双向数据包，路管网只在战绩 JSON 中保存 `replayId`，不保存绝对路径，也不上传原始录制。
+
+首次安装桥接插件（炉石关闭时执行）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\install-replay-bridge.ps1 -HearthstoneDir 'D:\xxxy\Hearthstone'
+```
+
+启动炉石并登录战网后，在控制中心的“历史战绩”打开有原始录制的对局，选择“在控制中心内回放”。画面由炉石客户端渲染，控制中心提供暂停、倍速、逐步和时间轴跳转。旧记录只有在本机仍保留对应 Watcher 录制且能唯一匹配时可回放；没有原始录制的旧局仍可查看事件摘要。

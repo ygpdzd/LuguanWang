@@ -6,6 +6,8 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using System.Threading;
+using LuguanWang.Data;
 
 namespace LuguanWang.Cloud
 {
@@ -31,6 +33,9 @@ namespace LuguanWang.Cloud
         private static readonly object Gate = new object();
         private static Session _session;
         private static bool _flushing;
+        private static bool _publicRecoveryStarted;
+        private static long _publicSyncRevision;
+        private static readonly SemaphoreSlim PublicGate = new SemaphoreSlim(1, 1);
 
         public static Action<string> Log = line =>
         {
@@ -75,6 +80,7 @@ namespace LuguanWang.Cloud
             catch (Exception e) { Log("cloud: session load failed " + e.Message); _session = null; }
             try { Directory.CreateDirectory(OutboxDir()); } catch { }
             if (Enabled && SignedIn) KickFlush();
+            ResumePublicHistorySync();
         }
 
         // ── 账号 ────────────────────────────────────────────────────────────────────────
@@ -89,6 +95,7 @@ namespace LuguanWang.Cloud
             Log("cloud: signed in " + s.Email);
             done(null);
             KickFlush();
+            ResumePublicHistorySync();
         });
 
         public static void SignUp(string email, string password, Action<string> done) => Run(async () =>
@@ -100,11 +107,13 @@ namespace LuguanWang.Cloud
             Log("cloud: signed up " + s.Email);
             done(null);
             KickFlush();
+            ResumePublicHistorySync();
         });
 
         public static void SignOut()
         {
             _session = null;
+            _publicRecoveryStarted = false;
             SaveSession();
             Log("cloud: signed out");
         }
@@ -124,6 +133,109 @@ namespace LuguanWang.Cloud
                     list.Add(p.GetRawText());
             done(list, null);
         });
+
+        /// <summary>Read only voluntarily published, sanitized games under an exact alias.</summary>
+        public static void FetchPublicHistory(string alias, Action<List<string>, string> done) => Run(async () =>
+        {
+            if (!await EnsureSessionAsync()) { done(null, "请先绑定账号"); return; }
+            try
+            {
+                string path = "/rest/v1/public_games?select=payload&alias=eq."
+                    + Uri.EscapeDataString(alias ?? "") + "&order=started_at.desc&limit=100";
+                var (body, status) = await RestGetAsync(path);
+                if (status >= 300) { done(null, PublicHistoryError("公开历史查询失败", status)); return; }
+                var games = new List<string>();
+                using var doc = JsonDocument.Parse(body);
+                foreach (var row in doc.RootElement.EnumerateArray())
+                    if (row.TryGetProperty("payload", out var payload)) games.Add(payload.GetRawText());
+                done(games, null);
+            }
+            catch (Exception ex) { done(null, ex.Message); }
+        });
+
+        /// <summary>Consent or revoke all public rows. The private games table is untouched.</summary>
+        public static void SyncPublicHistory(Action<string> done)
+        {
+            long revision = Interlocked.Increment(ref _publicSyncRevision);
+            void Finish(string error)
+            {
+                _publicRecoveryStarted = false;
+                if (revision != Interlocked.Read(ref _publicSyncRevision)) return;
+                if (error == null)
+                {
+                    CodexSettings.PublicSyncPending = false;
+                    CodexSettings.Save();
+                }
+                done(error);
+            }
+            Run(async () =>
+            {
+                try
+                {
+                    if (!await EnsureSessionAsync()) { Finish("请先绑定账号"); return; }
+                }
+                catch (Exception ex) { Finish("登录会话检查失败：" + ex.Message); return; }
+                await PublicGate.WaitAsync();
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Delete,
+                        Url + "/rest/v1/public_games?user_id=eq." + Uri.EscapeDataString(_session.UserId));
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.AccessToken);
+                    using var res = await Http.SendAsync(req);
+                    if (!res.IsSuccessStatusCode)
+                    { Finish(PublicHistoryError("更新公开权限失败", (int)res.StatusCode)); return; }
+                    if (CodexSettings.ShareHistory)
+                    {
+                        var documents = new Dictionary<string, string>(StringComparer.Ordinal);
+                        var (privateBody, privateStatus) = await RestGetAsync(
+                            "/rest/v1/games?select=payload&order=started_at.desc&limit=500");
+                        if (privateStatus >= 300)
+                        { Finish("读取账号历史失败：HTTP " + privateStatus); return; }
+                        using (var cloud = JsonDocument.Parse(privateBody))
+                            foreach (var item in cloud.RootElement.EnumerateArray())
+                                if (item.TryGetProperty("payload", out var payload)
+                                    && payload.ValueKind == JsonValueKind.Object)
+                                {
+                                    string raw = payload.GetRawText();
+                                    string key = Str(payload, "startedAt");
+                                    if (!string.IsNullOrEmpty(key)) documents[key] = raw;
+                                }
+                        string folder = Path.Combine(DataDir(), "games");
+                        if (Directory.Exists(folder))
+                            foreach (string file in Directory.GetFiles(folder, "*.json"))
+                            {
+                                string raw = File.ReadAllText(file);
+                                using var local = JsonDocument.Parse(raw);
+                                string key = Str(local.RootElement, "startedAt");
+                                if (!string.IsNullOrEmpty(key)) documents[key] = raw;
+                            }
+                        foreach (string raw in documents.Values)
+                        {
+                            if (!CodexSettings.ShareHistory) break;
+                            if (!await UploadPublicGameRawAsync(raw))
+                            { Finish("部分历史未能公开，请检查云端迁移或网络"); return; }
+                        }
+                    }
+                    Finish(null);
+                }
+                catch (Exception ex) { Finish(ex.Message); }
+                finally { PublicGate.Release(); }
+            });
+        }
+
+        private static void ResumePublicHistorySync()
+        {
+            if (!SignedIn || !CodexSettings.PublicSyncPending || _publicRecoveryStarted) return;
+            _publicRecoveryStarted = true;
+            SyncPublicHistory(error =>
+            {
+                if (error != null) Log("cloud: public history pending " + error);
+            });
+        }
+
+        private static string PublicHistoryError(string action, int status) =>
+            action + "：HTTP " + status + (status == 404
+                ? "。请先在 Supabase 部署 public_history_migration.sql" : "");
 
         // ── 上传 ────────────────────────────────────────────────────────────────────────
 
@@ -161,6 +273,20 @@ namespace LuguanWang.Cloud
                         {
                             if (await UploadGameAsync(file))
                             {
+                                if (CodexSettings.ShareHistory)
+                                    try
+                                    {
+                                        if (!await UploadPublicGameAsync(file))
+                                        {
+                                            MarkPublicSyncPending();
+                                            Log("cloud: public history upload rejected " + Path.GetFileName(file));
+                                        }
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        MarkPublicSyncPending();
+                                        Log("cloud: public history upload failed " + ex.Message);
+                                    }
                                 TryDelete(file);
                                 Log("cloud: uploaded " + Path.GetFileName(file));
                             }
@@ -205,8 +331,11 @@ namespace LuguanWang.Cloud
                     ["tier"] = Num(root, "tier"),
                     ["payload"] = root
                 };
+                int lastTurn = Num(root, "lastTurn");
                 if (root.TryGetProperty("turns", out var tn) && tn.ValueKind == JsonValueKind.Array)
-                    row["turns"] = tn.GetArrayLength();
+                    foreach (var turn in tn.EnumerateArray())
+                        lastTurn = Math.Max(lastTurn, Num(turn, "Turn"));
+                row["turns"] = lastTurn;
 
                 string gamesPath = "/rest/v1/games?on_conflict=user_id,started_at";
                 var (body, status) = await RestAsync(gamesPath, JsonSerializer.Serialize(row),
@@ -271,6 +400,49 @@ namespace LuguanWang.Cloud
                 if (pStatus >= 300) throw new RestException(pStatus);
             }
             return true;
+        }
+
+        private static async Task<bool> UploadPublicGameAsync(string path)
+        {
+            await PublicGate.WaitAsync();
+            try { return await UploadPublicGameRawAsync(File.ReadAllText(path)); }
+            finally { PublicGate.Release(); }
+        }
+
+        private static void MarkPublicSyncPending()
+        {
+            CodexSettings.PublicSyncPending = true;
+            CodexSettings.Save();
+        }
+
+        private static async Task<bool> UploadPublicGameRawAsync(string raw)
+        {
+            if (!CodexSettings.ShareHistory || !Enabled || !SignedIn) return true;
+            string alias = CodexSettings.PublicAlias?.Trim();
+            if (string.IsNullOrEmpty(alias) || alias.Length > 40) return false;
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("final", out var end) || end.ValueKind != JsonValueKind.True)
+                return true;
+            DateTime started = DateTime.Parse(root.GetProperty("startedAt").GetString(),
+                System.Globalization.CultureInfo.InvariantCulture);
+            // No opponent names, boards or identifiers leave through the public table.
+            var publicPayload = new
+            {
+                startedAt = root.GetProperty("startedAt").GetString(),
+                hero = Str(root, "hero"), duos = root.TryGetProperty("duos", out var d) && d.ValueKind == JsonValueKind.True,
+                place = Num(root, "place"), tier = Num(root, "tier"),
+                lastTurn = Num(root, "lastTurn"), final = true,
+                turns = root.TryGetProperty("turns", out var turns) ? turns : default
+            };
+            var row = new
+            {
+                started_at = started.ToUniversalTime().ToString("o"),
+                alias, payload = publicPayload
+            };
+            var (_, status) = await RestAsync("/rest/v1/public_games?on_conflict=user_id,started_at",
+                JsonSerializer.Serialize(row), "resolution=merge-duplicates");
+            return status < 300;
         }
 
         // ── 会话 ────────────────────────────────────────────────────────────────────────

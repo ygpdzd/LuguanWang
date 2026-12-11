@@ -53,6 +53,8 @@ namespace LuguanWang
                     case "--preview": return RunPreview();
                     case "--powerlog-replay": return RunPowerLogReplay(Value(args, "--in"));
                     case "--playlog-test": return RunPlayLogTest();
+                    case "--control-test": return RunControlTest();
+                    case "--hover-example-shot": return RunHoverExampleShot(Value(args, "--hover-example-shot"));
                     case "--help":
                     case "-h":
                         Console.WriteLine("LuguanWang [--codex | --preview | --shot <file.png> [w] [h]]");
@@ -109,11 +111,90 @@ namespace LuguanWang
             }
         }
 
+        /// <summary>Render the production minion hover with synthetic match data for review.
+        /// This captures only the WPF visual, never the user's desktop.</summary>
+        private static int RunHoverExampleShot(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return 1;
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var store = CardStore.Load(Path.Combine(AppContext.BaseDirectory, "data", "cards.json"));
+            var card = store.ByExternalId("BG26_802") ?? store.ShopMinions().FirstOrDefault();
+            if (card == null) return 1;
+            var art = new ArtLoader(DefaultArtRoot(), null, offline: true);
+            var minion = new MinionInfo { CardId = card.ExternalId, Attack = 17, Health = 22 };
+            minion.Keywords.Add("嘲讽");
+            minion.Keywords.Add("圣盾");
+            minion.Buffs.Add(new BuffInfo { EntityId = 1, SourceCardId = "BG20_GEM", Attack = 3, Health = 3 });
+            minion.Buffs.Add(new BuffInfo { EntityId = 2, SourceCardId = "BG_EX1_014t", Attack = 1, Health = 1 });
+            var tip = MinionHover.Build(minion, store);
+            var body = (FrameworkElement)tip.Content;
+            tip.Content = null;
+            var surface = new System.Windows.Controls.Border
+            {
+                Child = body,
+                Background = tip.Background,
+                BorderBrush = tip.BorderBrush,
+                BorderThickness = tip.BorderThickness,
+                Padding = tip.Padding
+            };
+            var window = new Window
+            {
+                Content = surface,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -8000,
+                Top = 0,
+                ShowInTaskbar = false
+            };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            timer.Tick += (s, e) =>
+            {
+                timer.Stop();
+                surface.UpdateLayout();
+                int w = (int)Math.Ceiling(surface.ActualWidth);
+                int h = (int)Math.Ceiling(surface.ActualHeight);
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                    w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                bitmap.Render(surface);
+                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                string full = Path.GetFullPath(path);
+                Directory.CreateDirectory(Path.GetDirectoryName(full));
+                using (var stream = File.Create(full)) encoder.Save(stream);
+                Console.WriteLine("hover example: " + full + " (" + w + "x" + h + ")");
+                app.Shutdown();
+            };
+            timer.Start();
+            app.Run(window);
+            return 0;
+        }
+
         private static int RunPreview()
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             app.Run(new PreviewWindow());
             return 0;
+        }
+
+        private static int RunControlTest()
+        {
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            CodexSettings.Load();
+            var store = CardStore.Load(Path.Combine(AppContext.BaseDirectory, "data", "cards.json"));
+            var art = new ArtLoader(DefaultArtRoot(), null, offline: true);
+            var panel = new CodexPanel(store, art, compact: true, watchMatch: false);
+            try
+            {
+                SettingsWindow.SmokeTest(panel);
+                StatsWindow.CheckGoldenNameForTest(panel);
+                Console.WriteLine("control test: overview, codex, history, settings, account OK");
+                return 0;
+            }
+            finally
+            {
+                panel.Dispose();
+                app.Shutdown();
+            }
         }
 
         /// <summary>Replay a real Power.log through the production tailer and print every
@@ -188,10 +269,13 @@ namespace LuguanWang
                 $"D 22:47:36.0000000 {G}FULL_ENTITY - Creating ID={id} CardID={card}",
                 $"D 22:47:36.0000000 {G}    tag=CONTROLLER value=2",
                 $"D 22:47:36.0000000 {G}    tag=CARDTYPE value={type}",
-                $"D 22:47:36.0000000 {G}    tag=ZONE value=HAND"
+                $"D 22:47:36.0000000 {G}    tag=ZONE value=HAND",
+                $"D 22:47:36.0000000 {G}    tag=ATK value=2"
             };
 
             var t1 = Live(1, false);
+            t1.Gold = 3; t1.MaxGold = 3; t1.SpellAttack = 2;
+            t1.Effects.Add(new Game.MatchEffectInfo { Id = "spell", Label = "法强", Text = "+2/+0" });
             Hand(t1, (11, "BGS_001", 1, false), (12, "BGS_002", 2, false),
                       (13, "BGS_003", 3, false), (17, "BGS_507", 2, true));
             recorder.Feed(t1);
@@ -202,7 +286,22 @@ namespace LuguanWang
             Log(Created(12, "BGS_002", "MINION"));
             Log(Created(17, "BGS_507", "SPELL"));
             Log(
+                $"D 22:47:39.9000000 {G}BLOCK_START BlockType=PLAY Entity=[entityName=甲 id=11 zone=HAND zonePos=1 cardId=BGS_001 player=2] EffectCardId=BGS_001 EffectIndex=0 Target=[entityName=乙 id=12 zone=PLAY zonePos=1 cardId=BGS_002 player=2]",
+                $"D 22:47:40.0000000 {G}TAG_CHANGE Entity=[entityName=乙 id=12 zone=PLAY zonePos=1 cardId=BGS_002 player=2] tag=ATK value=4",
                 $"D 22:47:40.1000000 {G}TAG_CHANGE Entity=[entityName=甲 id=11 zone=HAND zonePos=1 cardId=BGS_001 player=2] tag=ZONE value=PLAY",
+                $"D 22:47:40.2000000 {G}BLOCK_END",
+                $"D 22:47:40.3000000 {G}BLOCK_START BlockType=ATTACK Entity=[entityName=甲 id=11 zone=PLAY zonePos=1 cardId=BGS_001 player=2] Target=12",
+                $"D 22:47:40.4000000 {G}BLOCK_END",
+                $"D 22:47:40.5000000 {G}FULL_ENTITY - Creating ID=19 CardID=BGS_006",
+                $"D 22:47:40.5000000 {G}    tag=CONTROLLER value=2",
+                $"D 22:47:40.5000000 {G}    tag=CARDTYPE value=MINION",
+                $"D 22:47:40.5000000 {G}    tag=ZONE value=DECK",
+                $"D 22:47:40.6000000 {G}TAG_CHANGE Entity=[entityName=新随从 id=19 zone=DECK cardId=BGS_006 player=2] tag=ZONE value=PLAY",
+                $"D 22:47:40.7000000 {G}FULL_ENTITY - Creating ID=20 CardID=BGS_009",
+                $"D 22:47:40.7000000 {G}    tag=CONTROLLER value=7",
+                $"D 22:47:40.7000000 {G}    tag=CARDTYPE value=MINION",
+                $"D 22:47:40.7000000 {G}    tag=ZONE value=PLAY",
+                $"D 22:47:40.8000000 {G}TAG_CHANGE Entity=[entityName=敌方随从 id=20 zone=PLAY cardId=BGS_009 player=7] tag=ZONE value=GRAVEYARD",
                 $"D 22:47:41.2000000 {P}TAG_CHANGE Entity=[entityName=甲 id=11 zone=HAND zonePos=1 cardId=BGS_001 player=2] tag=ZONE value=PLAY",
                 $"D 22:47:42.3000000 {G}TAG_CHANGE Entity=[entityName=乙 id=12 zone=HAND zonePos=2 cardId=BGS_002 player=2] tag=ZONE value=GRAVEYARD",
                 $"D 22:47:43.4000000 {G}TAG_CHANGE Entity=[entityName=丙 id=99 zone=HAND zonePos=4 cardId=BGS_009 player=7] tag=ZONE value=GRAVEYARD");
@@ -211,8 +310,24 @@ namespace LuguanWang
             Hand(t1b, (13, "BGS_003", 3, false), (17, "BGS_507", 2, true));
             recorder.Feed(t1b);              // drains: played BGS_001, sold BGS_002 — nothing else
 
+            // Two activations of our effect in combat. The PowerTaskList echo and an
+            // opponent activation must not enter our turn's trigger count.
+            Log(
+                $"D 22:47:45.0000000 {G}BLOCK_START BlockType=TRIGGER Entity=[entityName=甲 id=11 zone=PLAY zonePos=1 cardId=BGS_001 player=2] EffectCardId=BGS_001 EffectIndex=0 Target=12",
+                $"D 22:47:45.1000000 {P}BLOCK_START BlockType=TRIGGER Entity=[entityName=甲 id=11 zone=PLAY zonePos=1 cardId=BGS_001 player=2] EffectCardId=BGS_001 EffectIndex=0 Target=0",
+                $"D 22:47:46.0000000 {G}BLOCK_START BlockType=TRIGGER Entity=[entityName=甲 id=11 zone=PLAY zonePos=1 cardId=BGS_001 player=2] EffectCardId=BGS_001 EffectIndex=0 Target=0",
+                $"D 22:47:47.0000000 {G}BLOCK_START BlockType=TRIGGER Entity=[entityName=敌 id=99 zone=PLAY zonePos=1 cardId=BGS_009 player=7] EffectCardId=BGS_009 EffectIndex=0 Target=0",
+                $"D 22:47:48.0000000 {G}BLOCK_START BlockType=TRIGGER Entity=[entityName=英雄技能 id=77 zone=PLAY zonePos=0 cardId=TB_BaconShop_HP_041 player=2] EffectCardId=TB_BaconShop_HP_041 EffectIndex=0 Target=0",
+                $"D 22:47:49.0000000 {G}BLOCK_START BlockType=TRIGGER Entity=[entityName=英雄技能 id=77 zone=PLAY zonePos=0 cardId=TB_BaconShop_HP_041 player=2] EffectCardId=TB_BaconShop_HP_041 EffectIndex=0 Target=0");
+
             // the fight, then shop turn 2: the spell casts, a pair goes golden
-            recorder.Feed(Live(1, true));
+            var fight = Live(1, true);
+            fight.Players.Add(new Game.PlayerInfo { PlayerId = 7, Name = "对手甲",
+                HeroCardId = "BG37_HERO_300", Tier = 3, Triples = 2 });
+            fight.CurrentFightBoards[7] = new List<Game.MinionInfo> {
+                new Game.MinionInfo { CardId = "BGS_001", Attack = 4, Health = 5, Position = 1 }
+            };
+            recorder.Feed(fight);
             var t2 = Live(2, false);
             Hand(t2, (13, "BGS_003", 3, false), (14, "BGS_004", 4, false));
             recorder.Feed(t2);               // snapshot only — no log lines yet
@@ -229,7 +344,8 @@ namespace LuguanWang
             recorder.Feed(t2b);              // drains: cast BGS_507, golden BGS_003_G
 
             // game over: second place
-            var over = new LuguanWang.Game.MatchState { Live = true, Turn = 2, Combat = false };
+            // No shop actions in turns 3–5: lastTurn must still reflect the final round.
+            var over = new LuguanWang.Game.MatchState { Live = true, Turn = 5, Combat = false };
             over.LocalPlayerId = 2;
             over.Players.Add(new Game.PlayerInfo { Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 2, Tier = 3 });
             recorder.Feed(over);
@@ -239,6 +355,38 @@ namespace LuguanWang
             var files = Directory.Exists(testGames) ? Directory.GetFiles(testGames, "*.json") : Array.Empty<string>();
             if (files.Length == 0) { Console.WriteLine("playlog test: no file written"); return 1; }
             string last = files[files.Length - 1];
+            using (var check = System.Text.Json.JsonDocument.Parse(File.ReadAllText(last)))
+            {
+                var root = check.RootElement;
+                bool correct = root.GetProperty("lastTurn").GetInt32() == 5
+                    && root.GetProperty("opponents")[0].GetProperty("players")[0]
+                        .GetProperty("Board")[0].GetProperty("CardId").GetString() == "BGS_001"
+                    && root.GetProperty("turns")[0].GetProperty("Triggered").GetArrayLength() == 4
+                    && root.GetProperty("turns")[0].GetProperty("Snapshots")[0]
+                        .GetProperty("SpellAttack").GetInt32() == 2
+                    && root.GetProperty("turns")[0].GetProperty("Snapshots")[0]
+                        .GetProperty("Effects")[0].GetProperty("Text").GetString() == "+2/+0"
+                    && root.GetProperty("turns")[0].GetProperty("Steps").EnumerateArray()
+                        .Count(step => step.GetProperty("Action").GetString() != "change"
+                            && step.GetProperty("TargetEntityId").GetInt32() == 12) == 3
+                    && root.GetProperty("turns")[0].GetProperty("Steps").EnumerateArray()
+                        .Any(step => step.GetProperty("Action").GetString() == "change"
+                            && step.GetProperty("Tag").GetString() == "ATK"
+                            && step.GetProperty("OldValue").GetInt32() == 2
+                            && step.GetProperty("NewValue").GetInt32() == 4)
+                    && root.GetProperty("turns")[0].GetProperty("Steps").EnumerateArray()
+                        .Any(step => step.GetProperty("Action").GetString() == "attack"
+                            && step.GetProperty("TargetEntityId").GetInt32() == 12)
+                    && root.GetProperty("turns")[0].GetProperty("Steps").EnumerateArray()
+                        .Any(step => step.GetProperty("Action").GetString() == "summon"
+                            && step.GetProperty("CardId").GetString() == "BGS_006")
+                    && root.GetProperty("turns")[0].GetProperty("Steps").EnumerateArray()
+                        .Any(step => step.GetProperty("Action").GetString() == "death"
+                            && step.GetProperty("CardId").GetString() == "BGS_009")
+                    && root.GetProperty("turns")[0].GetProperty("Triggered").EnumerateArray()
+                        .Count(effect => effect.GetProperty("CardId").GetString() == "TB_BaconShop_HP_041") == 2;
+                if (!correct) { Console.WriteLine("playlog test: last turn, opponent board or triggers mismatch"); return 1; }
+            }
             Console.WriteLine("playlog test: " + last);
             Console.WriteLine(File.ReadAllText(last));
             try { Directory.Delete(testGames, true); } catch { }
@@ -357,6 +505,7 @@ namespace LuguanWang
                 panel.SetFakeMatch(turn, Value(args, "--banned"));
                 hud.UseFake = true;
                 if (Array.IndexOf(args, "--demo") >= 0) hud.Demo = true;   // blocks on the desktop
+                if (Array.IndexOf(args, "--demo-board") >= 0) hud.DemoShowWarband = true;
                 string hudShot = Value(args, "--hud-shot");
                 if (hudShot != null && hud.Demo) hud.ShotPath = hudShot;   // demo self-check: screenshot and quit
             }

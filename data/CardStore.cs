@@ -38,6 +38,20 @@ namespace LuguanWang.Data
                         PropertyNameCaseInsensitive = true
                     });
                     store.All = snapshot?.Cards ?? new List<Card>();
+                    // One row in the upstream Chinese snapshot still uses its internal id as
+                    // the display name. Give the codex a readable Chinese fallback.
+                    foreach (var card in store.All)
+                    {
+                        if (card.Id == 104569 && card.Name == "BGDUO_HERO_100p")
+                            card.Name = "双打英雄技能";
+                        // The upstream snapshot omitted this new keyword from its keywords
+                        // array, though the localized rules text already marks it in bold.
+                        if (card.Text?.Contains("<b>坚韧</b>", StringComparison.Ordinal) == true)
+                        {
+                            card.Keywords ??= new List<string>();
+                            if (!card.Keywords.Contains("Resilient")) card.Keywords.Add("Resilient");
+                        }
+                    }
                 }
 
                 watch.Stop();

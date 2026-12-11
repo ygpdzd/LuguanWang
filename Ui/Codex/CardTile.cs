@@ -43,24 +43,25 @@ namespace LuguanWang.Ui.Codex
 
         private readonly Card _card;
         private readonly ArtLoader _art;
+        private readonly bool _golden;
         private readonly Image _image;
         private readonly UIElement _paper;
         private readonly Grid _grid;
         private CancellationTokenSource _cancel;
 
-        public CardTile(Card card, ArtLoader art, double width)
+        public CardTile(Card card, ArtLoader art, double width, bool golden = false)
         {
             _card = card;
             _art = art;
+            _golden = golden;
             Created++;
 
             Width = Math.Round(width);
             Height = Math.Round(width * Aspect);
             CornerRadius = new CornerRadius(6);
-            // Bare: the card picture carries its own frame, name and gems, so a drawn rim or a
-            // paper plate around it read as a second card behind the first. Nothing behind —
-            // the tile is the picture, clipped to its corners.
-            Background = Brushes.Transparent;
+            // The picture carries its own frame. A flat fill appears while art is unavailable,
+            // keeping the grid legible offline without drawing a second rim.
+            Background = Skin.SurfaceRaised;
             BorderBrush = Brushes.Transparent;
             BorderThickness = new Thickness(0);
             SnapsToDevicePixels = true;
@@ -213,7 +214,9 @@ namespace LuguanWang.Ui.Codex
             try
             {
                 int pixels = (int)Math.Round(Width * VisualTreeHelper.GetDpi(this).DpiScaleX);
-                var bitmap = await _art.GetAsync(_card, pixels, token);
+                var bitmap = _golden ? await _art.GetGoldenAsync(_card, pixels, token)
+                    ?? await _art.GetAsync(_card, pixels, token)
+                    : await _art.GetAsync(_card, pixels, token);
                 if (token.IsCancellationRequested) return;
 
                 if (bitmap != null)

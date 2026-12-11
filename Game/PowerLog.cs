@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace LuguanWang.Game
@@ -23,16 +24,23 @@ namespace LuguanWang.Game
     ///   minion  HAND→GRAVEYARD / SETASIDE    = 卖出 (sold)
     ///   spell   HAND→anything else           = 施放 (cast — tavern spells leave by resolving)
     ///   a "_G" minion appearing in HAND      = 升金 (two copies became golden)
-    /// Shop chrome (DragBuy / DragSell / reroll buttons) also speaks BlockType=PLAY, which is
-    /// exactly why this parser never reads blocks — pure zone transitions cannot mistake them.
+    /// Shop chrome (DragBuy / DragSell / reroll buttons) also speaks BlockType=PLAY, so plays
+    /// are read from zone transitions. Only TRIGGER blocks are used for effect activations.
     /// </summary>
     internal sealed class PowerLogTailer
     {
         public sealed class Event
         {
-            public string Kind;        // played | sold | cast | golden
+            public string Kind;        // played | sold | cast | golden | trigger
             public int EntityId;
             public string CardId;
+            public string EffectCardId;
+            public int TargetEntityId;
+            public string TargetCardId;
+            public int TargetPlayer;
+            public string Tag;
+            public int? OldValue;
+            public int NewValue;
             public int Player;
             public DateTime At;
         }
@@ -49,8 +57,10 @@ namespace LuguanWang.Game
         private string _carry;             // a partial line, waiting for its newline
         private readonly Decoder _decode = Encoding.UTF8.GetDecoder();
         private readonly Dictionary<int, Ent> _ents = new Dictionary<int, Ent>();
+        private readonly Stack<(int Id, string Card, int Player)> _blocks = new();
         private Ent _current;              // the entity the bare "tag=" lines belong to
         private int _currentId;
+        private DateTime _lineTime = DateTime.Now;
 
         private sealed class Ent
         {
@@ -59,6 +69,7 @@ namespace LuguanWang.Game
             public int Controller;
             public int Zone;               // last seen ZONE
             public bool GoldenLogged;      // one 升金 event per entity, however many updates
+            public readonly Dictionary<string, int> Tags = new(StringComparer.Ordinal);
         }
 
         public PowerLogTailer(Action<string> log) { _log = log; }
@@ -78,6 +89,14 @@ namespace LuguanWang.Game
             new Regex(@"id=\d+[^\]]*?cardId=(\S+?) player", RegexOptions.Compiled);
         private static readonly Regex ReBareTag =
             new Regex(@"^\s*tag=(\w+) value=([-\w]+)\s*$", RegexOptions.Compiled);
+        private static readonly Regex ReBlock =
+            new Regex(@"^BLOCK_START BlockType=(?<type>\w+) Entity=\[(?<entity>[^\]]+)\](?<rest>.*)$", RegexOptions.Compiled);
+        private static readonly Regex ReEffect = new Regex(@"\bEffectCardId=(\S+)", RegexOptions.Compiled);
+        private static readonly Regex ReTarget = new Regex(@"\bTarget=(?:\[(?<entity>[^\]]+)\]|(?<id>\d+))", RegexOptions.Compiled);
+        private static readonly Regex ReEntityId = new Regex(@"\bid=(\d+)\b", RegexOptions.Compiled);
+        private static readonly Regex ReEntityCard = new Regex(@"\bcardId=(\S+)", RegexOptions.Compiled);
+        private static readonly Regex ReEntityPlayer = new Regex(@"\bplayer=(\d+)\b", RegexOptions.Compiled);
+        private static readonly Regex ReTimestamp = new Regex(@"\b\d{2}:\d{2}:\d{2}\.\d+\b", RegexOptions.Compiled);
 
         /// <summary>Parse whatever the log has grown since the last pump. Called once per poll —
         /// the walk and the log advance together, and the recorder drains on the same beat.</summary>
@@ -89,11 +108,11 @@ namespace LuguanWang.Game
                 {
                     string dir = NewestSession();
                     if (dir == null) return;
-                    if (dir != _dir) { CloseFile(); _dir = dir; _ents.Clear(); _current = null; _currentId = 0; }
+                    if (dir != _dir) { CloseFile(); _dir = dir; _ents.Clear(); _blocks.Clear(); _current = null; _currentId = 0; }
 
                     string file = CurrentFile(dir);
                     if (file == null) return;
-                    if (file != _file) { CloseFile(); _file = file; _pos = 0; _carry = null; _ents.Clear(); _current = null; _currentId = 0; }
+                    if (file != _file) { CloseFile(); _file = file; _pos = 0; _carry = null; _ents.Clear(); _blocks.Clear(); _current = null; _currentId = 0; }
                 }
 
                 if (_stream == null)
@@ -134,7 +153,7 @@ namespace LuguanWang.Game
         {
             CloseFile();
             _attached = true;
-            _dir = "?"; _file = path; _pos = 0; _carry = null; _ents.Clear(); _current = null; _currentId = 0;
+            _dir = "?"; _file = path; _pos = 0; _carry = null; _ents.Clear(); _blocks.Clear(); _current = null; _currentId = 0;
         }
 
         private bool _attached;
@@ -179,9 +198,59 @@ namespace LuguanWang.Game
             // One channel only: PowerTaskList echoes GameState's events and would double every count.
             int dash = raw.IndexOf("GameState.DebugPrintPower() - ", StringComparison.Ordinal);
             if (dash < 0) return;
-            string line = raw.Substring(dash + "GameState.DebugPrintPower() - ".Length).TrimEnd('\r');
+            _lineTime = DateTime.Now;
+            Match timestamp = ReTimestamp.Match(raw);
+            if (timestamp.Success && TimeSpan.TryParse(timestamp.Value, CultureInfo.InvariantCulture, out TimeSpan clock))
+                _lineTime = DateTime.Today.Add(clock);
+            string line = raw.Substring(dash + "GameState.DebugPrintPower() - ".Length).Trim();
 
-            if (line.StartsWith("CREATE_GAME")) { _ents.Clear(); _current = null; _currentId = 0; return; }
+            if (line.StartsWith("CREATE_GAME")) { _ents.Clear(); _blocks.Clear(); _current = null; _currentId = 0; return; }
+            if (line.StartsWith("BLOCK_END", StringComparison.Ordinal))
+            {
+                if (_blocks.Count > 0) _blocks.Pop();
+                return;
+            }
+
+            // A TRIGGER block is one effect activation. Read only GameState (the other log
+            // channel echoes it), and keep the source controller so the recorder can exclude
+            // opponents. PLAY blocks are deliberately ignored: playing a card is not a trigger.
+            Match block = ReBlock.Match(line);
+            if (block.Success)
+            {
+                string type = block.Groups["type"].Value;
+                string entity = block.Groups["entity"].Value;
+                var idMatch = ReEntityId.Match(entity);
+                if (!idMatch.Success) return;
+                int id = int.Parse(idMatch.Groups[1].Value);
+                _ents.TryGetValue(id, out Ent source);
+                var cardMatch = ReEntityCard.Match(entity);
+                var playerMatch = ReEntityPlayer.Match(entity);
+                string card = cardMatch.Success ? cardMatch.Groups[1].Value : source?.CardId;
+                int player = playerMatch.Success ? int.Parse(playerMatch.Groups[1].Value) : source?.Controller ?? 0;
+                _blocks.Push((id, card, player));
+                Match target = ReTarget.Match(block.Groups["rest"].Value);
+                string targetEntity = target.Groups["entity"].Value;
+                int targetId = targetEntity.Length > 0
+                    ? (int.TryParse(ReEntityId.Match(targetEntity).Groups[1].Value, out int parsed) ? parsed : 0)
+                    : (int.TryParse(target.Groups["id"].Value, out int numeric) ? numeric : 0);
+                _ents.TryGetValue(targetId, out Ent targetKnown);
+                string targetCard = ReEntityCard.Match(targetEntity).Groups[1].Value;
+                if (targetCard.Length == 0) targetCard = targetKnown?.CardId;
+                int targetPlayer = int.TryParse(ReEntityPlayer.Match(targetEntity).Groups[1].Value, out int seat)
+                    ? seat : targetKnown?.Controller ?? 0;
+                if (player > 0 && !string.IsNullOrEmpty(card)
+                    && (type == "TRIGGER" || type == "PLAY" || type == "POWER" || type == "ATTACK")
+                    && (type == "TRIGGER" || targetId > 0))
+                {
+                    if (Events.Count > 4000) Events.Dequeue();
+                    Events.Enqueue(new Event { Kind = type == "TRIGGER" ? "trigger"
+                            : type == "ATTACK" ? "attack" : "target",
+                        EntityId = id, CardId = card, EffectCardId = ReEffect.Match(block.Groups["rest"].Value).Groups[1].Value,
+                        TargetEntityId = targetId, TargetCardId = targetCard, TargetPlayer = targetPlayer,
+                        Player = player, At = _lineTime });
+                }
+                return;
+            }
 
             Match m = ReCreating.Match(line);
             if (m.Success)
@@ -217,11 +286,28 @@ namespace LuguanWang.Game
                 int from = z.Success ? ZoneId(z.Groups[1].Value) : e.Zone;
                 Match c = ReBracketCard.Match(line);
                 if (c.Success && c.Groups[1].Value.Length > 0 && e.CardId.Length == 0) e.CardId = c.Groups[1].Value;
+                Match owner = ReEntityPlayer.Match(line);
+                if (owner.Success && int.TryParse(owner.Groups[1].Value, out int ownerId)) e.Controller = ownerId;
 
                 if (tag == "ZONE") Move(id, e, from, value);
                 else if (tag == "CONTROLLER") e.Controller = int.TryParse(value, out int ctrl) ? ctrl : e.Controller;
                 else if (tag == "CARDTYPE") e.Type = CardTypeId(value);
                 else if (tag == "PREMIUM" && value == "1" && e.CardId.EndsWith("_G", StringComparison.Ordinal)) Golden(id, e);
+                if (IsObservedCardTag(tag) && int.TryParse(value, out int newValue))
+                {
+                    int? oldValue = e.Tags.TryGetValue(tag, out int known) ? known : null;
+                    e.Tags[tag] = newValue;
+                    if (oldValue != newValue && !string.IsNullOrEmpty(e.CardId))
+                    {
+                        var source = _blocks.Count > 0 ? _blocks.Peek() : default;
+                        if (Events.Count > 4000) Events.Dequeue();
+                        Events.Enqueue(new Event { Kind = "change", EntityId = source.Id,
+                            CardId = !string.IsNullOrEmpty(source.Card) ? source.Card : e.CardId,
+                            Player = source.Player, TargetEntityId = id,
+                        TargetCardId = e.CardId, TargetPlayer = e.Controller,
+                            Tag = tag, OldValue = oldValue, NewValue = newValue, At = _lineTime });
+                    }
+                }
                 return;
             }
 
@@ -239,8 +325,13 @@ namespace LuguanWang.Game
                 else if (tag == "CONTROLLER") e.Controller = int.TryParse(value, out int ctrl) ? ctrl : e.Controller;
                 else if (tag == "CARDTYPE") e.Type = CardTypeId(value);
                 else if (tag == "PREMIUM" && value == "1" && e.CardId.EndsWith("_G", StringComparison.Ordinal)) Golden(_currentId, e);
+                if (IsObservedCardTag(tag) && int.TryParse(value, out int initial)) e.Tags[tag] = initial;
             }
         }
+
+        private static bool IsObservedCardTag(string tag) => tag is
+            "ATK" or "HEALTH" or "DAMAGE" or "ARMOR" or "DIVINE_SHIELD" or
+            "TAUNT" or "WINDFURY" or "POISONOUS" or "VENOMOUS" or "REBORN" or "STEALTH";
 
         /// <summary>A zone move read off a TAG_CHANGE: the bracket carried the old zone, the
         /// value carries the new one. The action is the pair.</summary>
@@ -248,6 +339,16 @@ namespace LuguanWang.Game
         {
             int to = ZoneId(toName);
             e.Zone = to;
+            if (from == 1 && (to == 4 || to == 5) && e.Type == 4)
+            {
+                Emit("death", id, e);
+                return;
+            }
+            if (to == 1 && from != 3 && e.Type == 4)
+            {
+                Emit("summon", id, e);
+                return;
+            }
             if (from != 3) return;                          // only moves out of the hand are actions
             if (e.Type == 5)                                // a spell resolving is a cast, wherever it lands
             {
@@ -268,7 +369,7 @@ namespace LuguanWang.Game
         private void Emit(string kind, int id, Ent e)
         {
             if (Events.Count > 4000) Events.Dequeue();      // an unread queue must not grow forever
-            Events.Enqueue(new Event { Kind = kind, EntityId = id, CardId = e.CardId, Player = e.Controller, At = DateTime.Now });
+            Events.Enqueue(new Event { Kind = kind, EntityId = id, CardId = e.CardId, Player = e.Controller, At = _lineTime });
         }
 
         private static int ZoneId(string name)

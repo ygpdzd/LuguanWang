@@ -39,7 +39,7 @@ namespace LuguanWang.Ui.Codex
     internal sealed class CodexPanel : Grid
     {
         private readonly double Gap;   // 10 on the wide window, 6 in the compact strip
-        private const double MinTile = 180;
+        private const double MinTile = 150;
         /// <summary>HUD strip form: the wall keeps three columns at a width two 180px tiles
         /// cannot, because four cards a page is a gallery, not a codex.</summary>
         public bool Compact;
@@ -176,6 +176,8 @@ namespace LuguanWang.Ui.Codex
             _minTile = compact ? 100 : MinTile;   // the narrow strip fits four columns, not two
             Gap = compact ? 6 : 10;
             CodexSettings.Load();
+            CodexSettings.CardWidthChanged += OnCardWidthChanged;
+            CodexSettings.HoverWidthChanged += OnHoverWidthChanged;
             Cloud.CloudSync.Enabled = CodexSettings.ShareData;   // 数据共建：先读开关再读会话/补传
             Cloud.CloudSync.Load();
             _view = CodexSettings.View;
@@ -236,11 +238,11 @@ namespace LuguanWang.Ui.Codex
 
             _search = new TextBox
             {
-                // Compact: no fixed width — the box stretches across its row beside the mode chips.
+                // Compact: fill its own row so the placeholder remains readable at HUD width.
                 Width = Compact ? double.NaN : 236,
                 Height = 28,
-                Background = Skin.Alpha(Skin.Gold, 0x14),
-                BorderBrush = Skin.Alpha(Skin.Gold, 0x3A),
+                Background = Skin.SurfaceRaised,
+                BorderBrush = Skin.LineSoft,
                 BorderThickness = new Thickness(1),
                 Foreground = Skin.Text,
                 CaretBrush = Skin.Accent,
@@ -280,9 +282,7 @@ namespace LuguanWang.Ui.Codex
             // header row is half a row of cards; the pill is out of the layout entirely.
             var pill = new Border
             {
-                Background = Skin.B(Color.FromArgb(0xDC, 0x0C, 0x09, 0x06)),
-                BorderBrush = Skin.Alpha(Skin.Gold, 0x3C),
-                BorderThickness = new Thickness(1),
+                Background = Skin.SurfaceRaised,
                 CornerRadius = new CornerRadius(11),
                 Padding = new Thickness(11, 4, 11, 5),
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -371,6 +371,9 @@ namespace LuguanWang.Ui.Codex
                     else if (tile is ArtThumb thumb) thumb.Refresh();
                 }
             }
+            // The hover may have opened while its Chinese render was still downloading.
+            if (_preview?.IsVisible == true && _hoverCard?.Id == id && _hoverHost != null)
+                ShowGhost();
         }
 
         // ------------------------------------------------------------------ ranks, hover, detail
@@ -551,8 +554,7 @@ namespace LuguanWang.Ui.Codex
         /// <summary>
         /// The hover preview: the normal and golden renders side by side at a size you can actually
         /// read, then the tokens the card summons. Bare images on a transparent window — no frame,
-        /// no plate, no label, no background — and the window is allowed to run off the screen
-        /// rather than shrinking the pictures to fit inside the codex.
+        /// no plate, no label, no background. The preview scales to the hovered monitor.
         /// </summary>
         private async void ShowGhost()
         {
@@ -562,7 +564,7 @@ namespace LuguanWang.Ui.Codex
             if (host == null || card == null || _detail.Visibility == Visibility.Visible) return;
 
             double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            double paneWidth = Compact ? 330 : 380;
+            double paneWidth = CodexSettings.HoverWidth;
             int pixels = (int)Math.Round(paneWidth * dpi);
             double paneHeight = Math.Round(paneWidth * CardTile.Aspect);
             double tokenW = Math.Max(64, Math.Floor((paneWidth - 4) / 2));
@@ -583,31 +585,45 @@ namespace LuguanWang.Ui.Codex
             var stack = EnsurePreview().Stack;
             stack.Children.Clear();
 
-            Image MakeImage()
+            Grid MakePane(string version, BitmapSource bitmap, out Image image)
             {
-                var img = new Image
+                var pane = new Grid
                 {
                     Width = paneWidth,
-                    Height = paneHeight,
-                    Stretch = Stretch.Uniform,
-                    SnapsToDevicePixels = true
+                    Height = paneHeight
                 };
-                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                return img;
+                var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(24, 0, 24, 0) };
+                copy.Children.Add(new TextBlock { Text = version, FontSize = 12,
+                    Foreground = Skin.Muted, TextAlignment = TextAlignment.Center });
+                copy.Children.Add(new TextBlock { Text = card.Name, FontSize = 22,
+                    FontWeight = FontWeights.SemiBold, Foreground = Skin.Text,
+                    TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+                    Margin = new Thickness(0, 14, 0, 0) });
+                copy.Children.Add(new TextBlock { Text = card.PlainText, FontSize = 14,
+                    Foreground = Skin.Text, TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center,
+                    Margin = new Thickness(0, 18, 0, 0), MaxHeight = paneHeight * 0.45 });
+                pane.Children.Add(new Border { Background = Skin.SurfaceRaised,
+                    CornerRadius = new CornerRadius(8), Child = copy });
+                image = new Image { Stretch = Stretch.Uniform,
+                    SnapsToDevicePixels = true, Source = bitmap,
+                    Visibility = bitmap == null ? Visibility.Collapsed : Visibility.Visible };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                pane.Children.Add(image);
+                return pane;
             }
 
             // Normal first, golden beside it: two full-size cards with no chrome of any kind.
             bool hasGolden = _art.HasGolden(card);
             var pair = new StackPanel { Orientation = Orientation.Horizontal };
-            var normalImage = MakeImage();
-            normalImage.Source = normal;
-            pair.Children.Add(normalImage);
+            pair.Children.Add(MakePane("普通版本 · 中文卡图加载中", normal, out _));
 
             if (hasGolden)
             {
-                var goldenImage = MakeImage();
-                goldenImage.Margin = new Thickness(6, 0, 0, 0);
-                pair.Children.Add(goldenImage);
+                var goldenPane = MakePane("金色版本 · 中文卡图加载中", null, out var goldenImage);
+                goldenPane.Margin = new Thickness(6, 0, 0, 0);
+                pair.Children.Add(goldenPane);
                 _ = LoadGoldenIntoAsync(goldenImage, card, pixels, cancel);
             }
             stack.Children.Add(pair);
@@ -661,20 +677,26 @@ namespace LuguanWang.Ui.Codex
                 if (strip.Children.Count > 0) stack.Children.Add(strip);
             }
 
-            // Screen position. PointToScreen answers in device pixels; a Window's Left/Top are
-            // DIPs, so convert through the presentation source. Negative values are fine: the
-            // preview is its own window and may leave the monitor entirely.
-            Point screen;
-            try { screen = host.PointToScreen(new Point(0, 0)); }
+            // Use the hovered card's monitor, not the combined virtual desktop: a preview
+            // crossing the gap between monitors can otherwise disappear from both screens.
+            Point screen, screenEnd;
+            try
+            {
+                screen = host.PointToScreen(new Point(0, 0));
+                screenEnd = host.PointToScreen(new Point(host.ActualWidth, host.ActualHeight));
+            }
             catch (Exception) { return; }
+            var monitor = System.Windows.Forms.Screen.FromPoint(
+                new System.Drawing.Point((int)screen.X, (int)screen.Y));
             var source = PresentationSource.FromVisual(this);
-            if (source != null) screen = source.CompositionTarget.TransformFromDevice.Transform(screen);
-
-            double width = hasGolden ? paneWidth * 2 + 6 : paneWidth;
-            double x = screen.X - width - 14;                  // the codex hugs the right edge: open left
-            if (x < -width * 0.6) x = screen.X + host.ActualWidth + 14;   // a centred wide window opens right
-            double y = screen.Y - 6;
-            EnsurePreview().ShowAt(x, y);
+            if (source == null) return;
+            var fromDevice = source.CompositionTarget.TransformFromDevice;
+            screen = fromDevice.Transform(screen);
+            screenEnd = fromDevice.Transform(screenEnd);
+            var area = monitor.WorkingArea;
+            Point areaStart = fromDevice.Transform(new Point(area.Left, area.Top));
+            Point areaEnd = fromDevice.Transform(new Point(area.Right, area.Bottom));
+            EnsurePreview().ShowBeside(new Rect(screen, screenEnd), new Rect(areaStart, areaEnd));
         }
 
         private async Task LoadGoldenIntoAsync(Image target, Card card, int pixels, CancellationTokenSource cancel)
@@ -682,7 +704,11 @@ namespace LuguanWang.Ui.Codex
             try
             {
                 var bitmap = await _art.GetGoldenAsync(card, pixels, cancel.Token);
-                if (bitmap != null && !cancel.IsCancellationRequested) target.Source = bitmap;
+                if (bitmap != null && !cancel.IsCancellationRequested)
+                {
+                    target.Source = bitmap;
+                    target.Visibility = Visibility.Visible;
+                }
             }
             catch (Exception) { }
         }
@@ -831,7 +857,7 @@ namespace LuguanWang.Ui.Codex
             {
                 _gearText.Text = "⚙";
                 _gearText.FontSize = 14;
-                _gearText.ToolTip = "设置：视图（列表/卡片）、悬停预览、每行几个";
+                _gearText.ToolTip = "设置：视图、悬停预览、卡牌大小";
                 _gear.Padding = new Thickness(6, 2, 6, 2);
                 _gear.BorderThickness = new Thickness(1);
                 _gear.Margin = new Thickness(0);
@@ -846,6 +872,7 @@ namespace LuguanWang.Ui.Codex
 
         /// <summary>The card snapshot — the stats window names heroes and cards from it.</summary>
         public CardStore Store => _store;
+        public ArtLoader Art => _art;
 
         /// <summary>Applies a view choice from the settings window: persisted, then rebuilt live.</summary>
         public void ApplyView(string view)
@@ -870,6 +897,19 @@ namespace LuguanWang.Ui.Codex
             CodexSettings.ColumnsSpell = Math.Clamp(spellColumns, 0, 8);
             CodexSettings.Save();
             Rebuild();
+        }
+
+        public void ApplyCardWidth(int width) => CodexSettings.SetCardWidth(width);
+        public void ApplyHoverWidth(int width) => CodexSettings.SetHoverWidth(width);
+
+        private void OnHoverWidthChanged()
+        {
+            if (_preview?.IsVisible == true && _hoverHost != null) ShowGhost();
+        }
+
+        private void OnCardWidthChanged()
+        {
+            if (!Compact) Rebuild();
         }
 
         /// <summary>Applies a filter-tab order from the settings window and redraws the strip.</summary>
@@ -1234,7 +1274,21 @@ namespace LuguanWang.Ui.Codex
                 tabLane.ScrollToHorizontalOffset(tabLane.HorizontalOffset + (e.Delta > 0 ? -52 : 52));
                 e.Handled = true;
             };
-            top.Children.Add(tabLane);
+            if (Compact)
+            {
+                top.Children.Add(tabLane);
+            }
+            else
+            {
+                var heading = new StackPanel();
+                heading.Children.Add(new TextBlock { Text = "卡牌图鉴", FontSize = 21,
+                    FontWeight = FontWeights.SemiBold, Foreground = Skin.Text });
+                heading.Children.Add(new TextBlock { Text = "按类别浏览，搜索名称与效果",
+                    FontSize = 11, Foreground = Skin.Muted,
+                    Margin = new Thickness(0, 3, 0, 0) });
+                top.Children.Add(heading);
+                tabLane.Margin = new Thickness(0, 17, 0, 0);
+            }
 
             // The header's one control that is not a filter. Pinned right of the tabs, outside
             // their slide lane, so however far the tabs are scrolled it is always at the same
@@ -1285,28 +1339,18 @@ namespace LuguanWang.Ui.Codex
             {
                 second = new Grid { Margin = new Thickness(0, 4, 0, 0) };
                 second.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                second.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                Grid.SetColumn(searchBox, 0);
-                Grid.SetColumn(_modeBox, 1);
-                _modeBox.Margin = new Thickness(8, 0, 0, 0);
                 second.Children.Add(searchBox);
-                second.Children.Add(_modeBox);
             }
             else
             {
                 second = new Grid { Margin = new Thickness(0, 10, 0, 0) };
                 second.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 second.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                second.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 second.Children.Add(searchBox);
                 Grid.SetColumn(_kindBox, 1);
                 _kindBox.Margin = new Thickness(12, 0, 0, 0);
                 _kindBox.VerticalAlignment = VerticalAlignment.Center;
                 second.Children.Add(_kindBox);
-                Grid.SetColumn(_modeBox, 2);
-                _modeBox.Margin = new Thickness(12, 0, 0, 0);
-                _modeBox.VerticalAlignment = VerticalAlignment.Center;
-                second.Children.Add(_modeBox);
             }
 
             double rowGap = Compact ? 4 : 7;
@@ -1316,6 +1360,7 @@ namespace LuguanWang.Ui.Codex
 
             var stack = new StackPanel();
             stack.Children.Add(top);
+            if (!Compact) stack.Children.Add(tabLane);
             stack.Children.Add(_matchBox);
             stack.Children.Add(_rivalsBox);
             stack.Children.Add(second);
@@ -1325,10 +1370,27 @@ namespace LuguanWang.Ui.Codex
                 stack.Children.Add(_kindBox);
             }
             _filterTabRow.Margin = new Thickness(0, rowGap, 0, 0);
-            stack.Children.Add(_filterTabRow);
-            stack.Children.Add(_turnBox);
-            stack.Children.Add(_keywordBox);
-            stack.Children.Add(_tribeBox);
+            var filterDetails = new StackPanel();
+            filterDetails.Children.Add(_filterTabRow);
+            filterDetails.Children.Add(_turnBox);
+            filterDetails.Children.Add(_keywordBox);
+            filterDetails.Children.Add(_tribeBox);
+            if (!Compact)
+            {
+                filterDetails.Visibility = Visibility.Collapsed;
+                var disclosure = new TextBlock { Text = "筛选条件  ▾", FontSize = 11,
+                    Foreground = Skin.Muted, Cursor = Cursors.Hand,
+                    Margin = new Thickness(0, 12, 0, 3) };
+                disclosure.MouseLeftButtonUp += (s, e) =>
+                {
+                    bool open = filterDetails.Visibility != Visibility.Visible;
+                    filterDetails.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                    disclosure.Text = open ? "收起筛选  ▴" : "筛选条件  ▾";
+                    e.Handled = true;
+                };
+                stack.Children.Add(disclosure);
+            }
+            stack.Children.Add(filterDetails);
 
             return new Border
             {
@@ -1447,25 +1509,7 @@ namespace LuguanWang.Ui.Codex
                 _tabRow.Children.Add(TabChip(tab[1], _tab == key, () => ShowTab(key), tip));
             }
 
-            _modeRow.Children.Clear();
-            var modes = ModeChips();
-            // During a live match the reader already knows whether this is solos or duos.
-            // Keep the automatic mode filter active, but remove the manual chips so the header
-            // cannot contradict the lobby the player is actually in.
-            _modeBox.Visibility = _match is { Live: true } || modes.Count == 0
-                ? Visibility.Collapsed : Visibility.Visible;
-            if (modes.Count > 0)
-            {
-                _modeRow.Children.Add(Chip("全部", _mode == null, () => ShowMode(null), compact: true));
-                foreach (var mode in modes)
-                {
-                    string key = mode.Key;
-                    string tip = key == "solo"
-                        ? "单打池：共用的牌 + 只在单打出现的牌"
-                        : "双打池：共用的牌 + 只在双打出现的牌";
-                    _modeRow.Children.Add(Chip(mode.Value, _mode == key, () => ShowMode(key), compact: true, tip: tip));
-                }
-            }
+            // Queue mode follows the live match in ApplyMatch. There is no manual mode row.
 
             // 回合 only means something on the Dark Gift wall, where the offers are made on a
             // schedule: a gift is offered for a window of turns and never outside it, so "what can
@@ -1663,11 +1707,10 @@ namespace LuguanWang.Ui.Codex
                 Text = text,
                 FontSize = fontSize,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                // Dark roast on the lit gold plate; muted gold lettering on the dark one.
-                Foreground = active ? Skin.Ink : Skin.Muted,
+                Foreground = active ? Skin.Text : Skin.Muted,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 0, compact ? 1 : 2)
+                Margin = new Thickness(0, 0, 0, compact ? 1 : 0)
             };
 
             var face = new Border
@@ -1698,7 +1741,7 @@ namespace LuguanWang.Ui.Codex
                 ToolTipService.SetShowDuration(button, 8000);
             }
 
-            button.MouseEnter += (s, e) => face.Background = Skin.GoldPlate(true);
+            button.MouseEnter += (s, e) => face.Background = active ? Skin.GoldPlate(true) : Skin.B(Color.FromRgb(0x30, 0x36, 0x40));
             button.MouseLeave += (s, e) => { face.Background = Skin.GoldPlate(active); button.RenderTransform = null; };
             button.MouseLeftButtonDown += (s, e) => button.RenderTransform = new ScaleTransform(0.94, 0.94);
             button.MouseLeftButtonUp += (s, e) =>
@@ -1958,7 +2001,7 @@ namespace LuguanWang.Ui.Codex
         private static readonly string[] KeywordOrder =
         {
             "Battlecry", "Deathrattle", "End of Turn", "Start of Turn", "Start of Combat",
-            "Taunt", "Divine Shield", "Reborn", "Windfury", "Venomous", "Magnetic", "Rally",
+            "Taunt", "Divine Shield", "Reborn", "Windfury", "Resilient", "Venomous", "Magnetic", "Rally",
             "Discover", "Aura", "Avenge", "Activate", "Refresh", "Choose One", "Stealth",
             "Immune", "Secret", "Pass", "Spellcraft"
         };
@@ -1975,6 +2018,7 @@ namespace LuguanWang.Ui.Codex
                 ["Divine Shield"] = "圣盾",
                 ["Reborn"] = "复生",
                 ["Windfury"] = "风怒",
+                ["Resilient"] = "坚韧",
                 ["Venomous"] = "剧毒",
                 ["Poisonous"] = "剧毒",
                 ["Magnetic"] = "磁力",
@@ -2258,7 +2302,7 @@ namespace LuguanWang.Ui.Codex
         {
             try
             {
-                var window = new CodexWindow(_store, _art, watchMatch: false);
+                var window = new CodexWindow(_store, _art, watchMatch: true);
                 window.Show();
             }
             catch { }
@@ -2266,6 +2310,8 @@ namespace LuguanWang.Ui.Codex
 
         public void Dispose()
         {
+            CodexSettings.CardWidthChanged -= OnCardWidthChanged;
+            CodexSettings.HoverWidthChanged -= OnHoverWidthChanged;
             _watcher?.Dispose();
             _watcher = null;
         }
@@ -2358,11 +2404,57 @@ namespace LuguanWang.Ui.Codex
                 state.SpellAttack = 2; state.SpellHealth = 1;
                 state.GemAttack = 3; state.GemHealth = 3;
                 state.Gold = 7; state.MaxGold = 10; state.GoldNextTurn = 3;
+                state.Effects.Add(new MatchEffectInfo { Id = "spell", Label = "法强", Text = "+2/+1" });
+                state.Effects.Add(new MatchEffectInfo { Id = "gem", Label = "宝石", Text = "+4/+4" });
+                state.Effects.Add(new MatchEffectInfo { Id = "gold", Label = "下回合金币", Text = "+3" });
+                state.Effects.Add(new MatchEffectInfo { Id = "refresh", Label = "免费刷新", Text = "+2" });
+                state.Effects.Add(new MatchEffectInfo { Id = "shop", Label = "商店随从", Text = "+4/+4" });
+                state.Effects.Add(new MatchEffectInfo { Id = "undead", Label = "亡灵攻击", Text = "+12" });
+                state.Effects.Add(new MatchEffectInfo { Id = "beetle", Label = "甲虫", Text = "8/6" });
                 var board = new List<MinionInfo>();
                 for (int i = 0; i < 6 && shop.Count > 0; i++)
                 {
                     var mn = shop[(i * 13 + 5) % shop.Count];
                     board.Add(new MinionInfo { CardId = mn.ExternalId, Attack = 4 + i, Health = 6 - i / 2, Golden = i == 2, Position = i + 1 });
+                }
+                if (board.Count > 0)
+                {
+                    // Demo-only hover sample: this never enters the live reader or saved match data.
+                    board[0].Attack = 17;
+                    board[0].Health = 22;
+                    board[0].Keywords.Add("嘲讽");
+                    board[0].Keywords.Add("圣盾");
+                    board[0].Keywords.Add("风怒");
+                    board[0].Keywords.Add("复生");
+                    board[0].Keywords.Add("坚韧");
+                    board[0].Buffs.Add(new BuffInfo
+                        { EntityId = 1, SourceCardId = "BG20_GEM", Attack = 3, Health = 3 });
+                    board[0].Buffs.Add(new BuffInfo
+                        { EntityId = 2, SourceCardId = "BG_EX1_014t", Attack = 1, Health = 1 });
+
+                    // Keep the sample varied but repeatable for a given turn. Put the three
+                    // poison/stealth effects on separate minions so each visual can be inspected.
+                    string[] pool = { "嘲讽", "圣盾", "风怒", "复生", "坚韧", "亡语" };
+                    string[] featured = { "剧毒", "烈毒", "潜行" };
+                    var random = new Random(turn);
+                    for (int i = 1; i < board.Count; i++)
+                    {
+                        var minion = board[i];
+                        minion.Keywords.Add(featured[(i - 1) % featured.Length]);
+                        int extra = 1 + random.Next(2);
+                        for (int k = 0; k < extra; k++)
+                        {
+                            string keyword = pool[random.Next(pool.Length)];
+                            if (!minion.Keywords.Contains(keyword)) minion.Keywords.Add(keyword);
+                        }
+                        minion.Buffs.Add(new BuffInfo
+                        {
+                            EntityId = 10 + i,
+                            SourceCardId = i % 2 == 0 ? "BG20_GEM" : "BG_EX1_014t",
+                            Attack = i % 2 == 0 ? 3 : 1,
+                            Health = i % 2 == 0 ? 3 : 1
+                        });
+                    }
                 }
                 state.LastBoards[2] = board;
             }
@@ -2517,7 +2609,8 @@ namespace LuguanWang.Ui.Codex
                         if (card == null) continue;
                         var mini = new CardTile(card, _art, 30);
                         mini.Activate += t => ShowDetail(t.Card);
-                        mini.ToolTip = card.Name + (mn.Golden ? "（金色）" : "") + $"　{mn.Attack}/{mn.Health}";
+                        mini.ToolTip = MinionHover.Build(mn, _store);
+                        ToolTipService.SetShowDuration(mini, 20000);
                         minis.Children.Add(mini);
                         Dispatcher.BeginInvoke(new Action(() => mini.Load()), DispatcherPriority.Background);
                     }
@@ -2982,14 +3075,11 @@ namespace LuguanWang.Ui.Codex
             if (_tab == "hero")
                 groups = groups.Select(g => g.Count > 1 ? new List<Card>(1) { g[0] } : g).ToList();
 
-            int columns = Math.Clamp((int)Math.Floor((avail + Gap) / (_minTile + Gap)), 2, 7);
-            if (CodexSettings.ColumnsSpell > 0 && SpellWall) columns = Math.Clamp(CodexSettings.ColumnsSpell, 1, 8);
-            else if (CodexSettings.ColumnsMinion > 0) columns = Math.Clamp(CodexSettings.ColumnsMinion, 1, 8);
-            else if (SpellWall) columns = Math.Min(columns, 4);   // spell faces want to be read
-            // Spell-face walls run gap-free: pictures butt into one strip, each one bigger for it.
+            // The chosen card width stays fixed while the window grows; extra space fits more cards.
+            // Spell-face walls run gap-free, while minions retain their gutters.
             _wallGap = SpellWall ? 0 : Gap;
             double pad = 0;
-            double tileWidth = (avail - _wallGap * (columns - 1) - 0) / columns;
+            double tileWidth = Math.Min(CodexSettings.CardWidth, avail);
             double tileHeight = Math.Round(tileWidth * CardTile.Aspect);
             _rowHeight = tileHeight + _wallGap;
 
@@ -3004,7 +3094,8 @@ namespace LuguanWang.Ui.Codex
                 var row = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
-                    Height = _rowHeight
+                    Height = _rowHeight,
+                    HorizontalAlignment = HorizontalAlignment.Center
                 };
                 var rowTiles = new List<ITile>();
                 double used = 0;

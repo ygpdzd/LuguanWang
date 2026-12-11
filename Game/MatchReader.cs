@@ -16,6 +16,7 @@ namespace LuguanWang.Game
         public string Name;
         public string HeroCardId;
         public int Tier;          // PLAYER_TECH_LEVEL
+        public int? Triples;      // null when the game has not exposed a reliable count
         public int Place;         // PLAYER_LEADERBOARD_PLACE
         public bool Local;
         public bool CurrentOpponent;
@@ -26,10 +27,23 @@ namespace LuguanWang.Game
     /// <summary>One minion of an opponent's last board, as the fight's copies showed it.</summary>
     public sealed class MinionInfo
     {
+        public int EntityId;
         public string CardId;     // the entity's own card id (a golden one for a golden minion)
         public int Attack, Health;
         public bool Golden;
         public int Position;
+        public readonly List<string> Keywords = new List<string>();
+        /// <summary>Effects attached to this fight copy when the board was captured.</summary>
+        public readonly List<BuffInfo> Buffs = new List<BuffInfo>();
+    }
+
+    /// <summary>An enchantment/effect attached to a captured minion, plus its displayed source.</summary>
+    public sealed class BuffInfo
+    {
+        public int EntityId;
+        public string CardId;
+        public string SourceCardId;
+        public int Attack, Health;
     }
 
     /// <summary>
@@ -61,6 +75,7 @@ namespace LuguanWang.Game
         public int GemAttack, GemHealth;       // BACON_BLOODGEMBUFF_*: 鲜血宝石, on top of the gem's own +1/+1
         public int ElementalAttack, ElementalHealth;
         public int Gold, MaxGold, GoldNextTurn;
+        public readonly List<MatchEffectInfo> Effects = new List<MatchEffectInfo>();
 
         // ── the lobby ───────────────────────────────────────────────────────────────────────────
         public readonly List<PlayerInfo> Players = new List<PlayerInfo>();
@@ -71,6 +86,7 @@ namespace LuguanWang.Game
         /// <summary>Per player id, the board they last brought to a fight against us. Only players
         /// who have actually fought appear; a fresh lobby has none.</summary>
         public readonly Dictionary<int, List<MinionInfo>> LastBoards = new Dictionary<int, List<MinionInfo>>();
+        public readonly Dictionary<int, List<MinionInfo>> CurrentFightBoards = new Dictionary<int, List<MinionInfo>>();
 
         /// <summary>One card in the local player's hand, for the play log's per-turn diff.</summary>
         public sealed class HandCard
@@ -89,7 +105,7 @@ namespace LuguanWang.Game
         public readonly Dictionary<int, int> LocalZones = new Dictionary<int, int>();
 
         /// <summary>What decides whether the wall is rebuilt: only the lobby's types reach it.</summary>
-        public string WallKey() => Live ? "w" + string.Join(",", Available) : "";
+        public string WallKey() => Live ? "w" + (Duos ? "d" : "s") + string.Join(",", Available) : "";
 
         /// <summary>What decides whether the header (对局 row and 对手 strip) is rebuilt. Every fact
         /// the two show, so a change here is a change on screen — and nothing else reaches this.</summary>
@@ -102,6 +118,8 @@ namespace LuguanWang.Game
                 .Append('/').Append(ElementalAttack).Append('/').Append(ElementalHealth)
                 .Append('/').Append(Gold).Append('/').Append(MaxGold).Append('/').Append(GoldNextTurn)
                 .Append('/').Append(OpponentPlayerId);
+            foreach (var effect in Effects)
+                sb.Append('~').Append(effect.Id).Append('=').Append(effect.Text);
             foreach (var p in Players)
                 sb.Append('|').Append(p.PlayerId).Append(',').Append(p.HeroCardId).Append(',').Append(p.Tier)
                   .Append(',').Append(p.Place).Append(',').Append(p.Local ? 1 : 0).Append(',').Append(p.CurrentOpponent ? 1 : 0)
@@ -110,8 +128,14 @@ namespace LuguanWang.Game
             {
                 sb.Append('~').Append(kv.Key).Append(':');
                 foreach (var mn in kv.Value)
+                {
                     sb.Append(mn.CardId).Append(',').Append(mn.Attack).Append(',').Append(mn.Health)
                       .Append(',').Append(mn.Golden ? 1 : 0).Append(',').Append(mn.Position).Append(';');
+                    foreach (var buff in mn.Buffs)
+                        sb.Append('^').Append(buff.EntityId).Append(',').Append(buff.CardId).Append(',')
+                          .Append(buff.SourceCardId).Append(',').Append(buff.Attack).Append(',').Append(buff.Health).Append(';');
+                    foreach (var keyword in mn.Keywords) sb.Append('!').Append(keyword);
+                }
             }
             return sb.ToString();
         }
@@ -128,7 +152,7 @@ namespace LuguanWang.Game
     /// <para>• m_playerMap — the Player entities: tavern tier, leaderboard place, the counters, and
     /// which side is local. m_playerInfoMap — names and hero card ids.</para>
     /// <para>• m_entityMap, walked with a per-entity cache (only a card id and a few tags per
-    /// entity, enchantments skipped after one look) — this is where an opponent's fight board
+    /// entity, non-board entities cached after one look) — this is where an opponent's fight board
     /// lives: the fight's copies carry COPIED_FROM_ENTITY_ID while the setup tag is up.</para>
     ///
     /// <para>Attach is the expensive part (the Mono class cache walk, about a second); it happens
@@ -141,7 +165,12 @@ namespace LuguanWang.Game
         private const int TagTurn = 20, TagDamage = 44, TagHealth = 45, TagZone = 49,
             TagController = 50, TagPremium = 12, TagAtk = 47, TagZonePosition = 263,
             TagCardType = 202, TagCopiedFrom = 1565, TagCombatSetup = 3533,
-            TagPlace = 1373, TagTechLevel = 1377,
+            TagAttached = 40, TagCardTarget = 267, TagCreator = 313, TagDisplayedCreator = 385,
+            TagTaunt = 190, TagDivineShield = 194, TagWindfury = 189, TagMegaWindfury = 1207,
+            TagReborn = 1085, TagVenomous = 2853, TagPoisonous = 363,
+            TagStealth = 191, TagImmune = 240, TagLifesteal = 685,
+            TagResilient = 4983,           // HearthDb GameTag.KEYWORD_RESILIENT
+            TagPlace = 1373, TagTechLevel = 1377, TagPlayerTriples = 1447,
             TagPlayerId = 30,              // on a hero entity: the seat it belongs to
             TagTeammate = 2939,            // BACON_DUO_TEAMMATE_PLAYER_ID
             TagNextOpponent = 1360,        // on the local Player: the fight ahead
@@ -164,7 +193,7 @@ namespace LuguanWang.Game
 
         // The entity walk. A late game holds 500-800 live entities, most of them buff enchantments
         // and combat copies no feature reads. Each is classified once and remembered for the life
-        // of the game object: enchantments and helpers are never read again; a minion's card id is
+        // of the game object: helpers are never read again; a minion's card id is
         // read once (the client's GC never moves a string) and its tags fresh each walk.
         private sealed class Ent
         {
@@ -177,17 +206,27 @@ namespace LuguanWang.Game
         private int _offCardId, _offTags, _offValues, _offEntries, _offCount;
         private bool _offsets;
 
-        // Fight-board capture: while BACON_COMBAT_SETUP is up, each opposing minion joins the board
-        // the first walk it is seen in; summons made during the fight arrive later and are missed,
-        // which is the trade the old toolkit makes for a board that reads as it was fought.
+        // Fight-board capture: BACON_COMBAT_SETUP spans the opponent-board setup window. Keep a
+        // mutable snapshot per opponent and entity while that window is open, then publish it when
+        // the window closes. The game entity walk is incremental, so a one-poll local list loses
+        // every minion that happened to be seen on an earlier poll.
         private bool _setupWas;
-        private readonly Dictionary<int, HashSet<int>> _seen = new Dictionary<int, HashSet<int>>();
+        private bool _fightHasCopies;
+        private int _fightPolls;
+        private int _fightMapController, _fightPrimarySeat;
+        private readonly HashSet<int> _fightOpponents = new HashSet<int>();
+        private readonly Dictionary<int, MinionInfo> _localFightBoard = new Dictionary<int, MinionInfo>();
+        private bool _fightLocalHasCopies;
+        private readonly Dictionary<int, Dictionary<int, MinionInfo>> _fightBoards =
+            new Dictionary<int, Dictionary<int, MinionInfo>>();
         private readonly Dictionary<int, List<MinionInfo>> _boards = new Dictionary<int, List<MinionInfo>>();
+        private readonly HashSet<string> _effectKeep = new HashSet<string>(StringComparer.Ordinal);
         private long _gameFor;
 
         // Seat latches, the same ones the old toolkit keeps: a tier can transiently read 0 while the
         // client swaps hero entities, death is permanent, and the teammate link rides any entity.
         private readonly Dictionary<int, int> _tiers = new Dictionary<int, int>();
+        private readonly Dictionary<int, int> _triples = new Dictionary<int, int>();
         private readonly HashSet<int> _dead = new HashSet<int>();
         private readonly Dictionary<int, int> _teammate = new Dictionary<int, int>();
 
@@ -200,9 +239,12 @@ namespace LuguanWang.Game
             _mem?.Dispose();
             _mem = null; _mono = null; _pid = 0; _statics = false;
             _entities.Clear(); _offsets = false;
-            _setupWas = false; _seen.Clear(); _boards.Clear();
+            _setupWas = false; _fightHasCopies = false; _fightPolls = 0;
+            _fightMapController = _fightPrimarySeat = 0; _fightOpponents.Clear();
+            _fightBoards.Clear(); _boards.Clear(); _localFightBoard.Clear(); _fightLocalHasCopies = false;
+            _effectKeep.Clear();
             _offsetsTried = false;
-            _tiers.Clear(); _dead.Clear(); _teammate.Clear();
+            _tiers.Clear(); _triples.Clear(); _dead.Clear(); _teammate.Clear();
         }
 
         /// <summary>The current match, or null when Hearthstone is not running, cannot be read, or
@@ -235,11 +277,17 @@ namespace LuguanWang.Game
                         _gameFor = gs;
                         _entities.Clear();
                         _offsets = false;
-                        _seen.Clear();
+                        _fightBoards.Clear();
+                        _localFightBoard.Clear(); _fightLocalHasCopies = false;
                         _boards.Clear();
+                        _effectKeep.Clear();
                         _setupWas = false;
+                        _fightHasCopies = false;
+                        _fightPolls = 0;
+                        _fightMapController = _fightPrimarySeat = 0;
+                        _fightOpponents.Clear();
                         _offsetsTried = false;
-                        _tiers.Clear(); _dead.Clear(); _teammate.Clear();
+                        _tiers.Clear(); _triples.Clear(); _dead.Clear(); _teammate.Clear();
                     }
 
                     var state = new MatchState();
@@ -288,6 +336,7 @@ namespace LuguanWang.Game
                     // toolkit's recorder does. What only a Player object knows stays here: who is
                     // local, what we hold (法强, 宝石, 金币), and whom we fight next (duos included).
                     int mapOpponent = 0, nextOpponent = 0, nextOpponentMate = 0;
+                    Dictionary<int, int> localTags = null;
                     foreach (var kv in m.IntMap(m.Obj(gs, "m_playerMap")))
                     {
                         long player = kv.Value;
@@ -301,6 +350,7 @@ namespace LuguanWang.Game
                             || (side != 0 && m.M.I32(side) == SideFriendly);
                         if (isLocal)
                         {
+                            localTags = tags;
                             state.LocalPlayerId = kv.Key;
                             if (tags.TryGetValue(TagNextOpponent, out int nx) && nx > 0) nextOpponent = nx;
                             if (tags.TryGetValue(TagNextOpponentMate, out int nxm) && nxm > 0) nextOpponentMate = nxm;
@@ -337,8 +387,9 @@ namespace LuguanWang.Game
                                 if (!live.Contains(id)) _entities.Remove(id);
 
                         heroes = SeatsFromEntities(m, state);
-                        CaptureBoards(state, setup);
+                        CaptureBoards(state, setup, nextOpponent, nextOpponentMate, mapOpponent, live);
                         CaptureHand(state);
+                        CaptureMatchEffects(state, localTags, live);
                         // The HUD selects the player's own seat and counters through this flag.
                         // Seats are assembled from hero entities after the Player map is read.
                         foreach (var player in state.Players)
@@ -503,8 +554,8 @@ namespace LuguanWang.Game
         }
 
         /// <summary>One entity per walk: classify once, read the card id when its pointer changes,
-        /// the tags every time it is walked. Enchantments, helpers, the game and players drop out
-        /// for good — the walk only feeds the fight boards.</summary>
+        /// the tags every time it is walked. Enchantments remain available for the captured
+        /// board's hover details; helpers, the game and players drop out.</summary>
         private void Walk(Mono m, int id, long obj)
         {
             if (!_entities.TryGetValue(id, out Ent e) || e.Obj != obj)
@@ -517,48 +568,254 @@ namespace LuguanWang.Game
             }
             var tags = Tags(m, obj);
             if (tags.TryGetValue(TagCardType, out int type) &&
-                (type == CardTypeEnchantment || type == CardTypeHoverTarget || type == CardTypeGame || type == CardTypePlayer))
+                (type == CardTypeHoverTarget || type == CardTypeGame || type == CardTypePlayer))
                 e.Skip = true;
         }
 
-        /// <summary>While the setup tag is up, every opposing fight copy joins the board the first
-        /// walk it is seen in; the finished board stays as that player's "last fought us with".</summary>
-        private void CaptureBoards(MatchState state, int setup)
+        /// <summary>Collect the opposing board throughout setup and combat. The setup flag can
+        /// be brief or absent on a poll; combat provides the second opportunity. Keep the opponent
+        /// seats fixed until the fight ends, because NEXT_OPPONENT may already point to next round.
+        /// </summary>
+        private void CaptureBoards(MatchState state, int setup, int nextOpponent, int nextOpponentMate, int mapOpponent, HashSet<int> live)
         {
-            bool up = setup == 1;
-            if (up && !_setupWas) _seen.Clear();
+            bool up = setup > 0 || state.Combat;
+            if (up && !_setupWas)
+            {
+                _fightBoards.Clear();
+                _localFightBoard.Clear(); _fightLocalHasCopies = false;
+                _fightOpponents.Clear();
+                _fightHasCopies = false;
+                _fightPolls = 0;
+                _fightMapController = mapOpponent;
+                _fightPrimarySeat = 0;
+                // m_playerMap keys are entity-map keys in current clients. A key such as 11
+                // need not be a leaderboard seat (1..8), so never save a board under it when
+                // NEXT_OPPONENT names an actual hero seat.
+                if (nextOpponent > 0 && state.Players.Any(p => p.PlayerId == nextOpponent))
+                    _fightOpponents.Add(nextOpponent);
+                else if (mapOpponent > 0 && state.Players.Any(p => p.PlayerId == mapOpponent))
+                    _fightOpponents.Add(mapOpponent);
+                _fightPrimarySeat = _fightOpponents.FirstOrDefault();
+                if (nextOpponentMate > 0) _fightOpponents.Add(nextOpponentMate);
+                _log?.Invoke("board capture: started turn " + state.Turn + ", setup " + setup
+                    + ", combat " + state.Combat + ", map " + mapOpponent
+                    + ", next " + nextOpponent + "/" + nextOpponentMate
+                    + ", opponents " + string.Join(",", _fightOpponents));
+            }
+            if (!up && _setupWas)
+            {
+                foreach (var kv in _fightBoards)
+                {
+                    var completed = kv.Value.Values.OrderBy(mn => mn.Position).ToList();
+                    if (completed.Count > 0) _boards[kv.Key] = completed;
+                }
+                _log?.Invoke("board capture: ended; " + string.Join(", ",
+                    _fightBoards.Select(kv => kv.Key + ":" + kv.Value.Count)));
+                _fightBoards.Clear();
+                _localFightBoard.Clear(); _fightLocalHasCopies = false;
+                _fightOpponents.Clear();
+            }
             _setupWas = up;
             if (!up) return;
 
-            int opponent = state.OpponentPlayerId;
-            if (opponent == 0) return;
-            if (!_seen.TryGetValue(opponent, out var seen))
-                _seen[opponent] = seen = new HashSet<int>();
-            var board = new List<MinionInfo>();
+            if (_fightOpponents.Count == 0 && state.OpponentPlayerId > 0
+                && state.Players.Any(p => p.PlayerId == state.OpponentPlayerId))
+                _fightOpponents.Add(state.OpponentPlayerId);
+            if (_fightOpponents.Count == 0) return;
+
+            var originalToCopy = new Dictionary<int, int>();
+            var seenFight = new Dictionary<int, HashSet<int>>();
+            _localFightBoard.Clear();
             foreach (var kv in _entities)
             {
+                if (!live.Contains(kv.Key)) continue;
                 var e = kv.Value;
                 if (e.Skip || e.CardId == null) continue;
                 var tags = Tags(_mono, e.Obj);
                 if (!tags.TryGetValue(TagCardType, out int type) || type != CardTypeMinion) continue;
                 if (!tags.TryGetValue(TagZone, out int zone) || zone != ZonePlay) continue;
-                if (!tags.TryGetValue(TagController, out int ctrl) || ctrl != opponent) continue;
-                if (!tags.ContainsKey(TagCopiedFrom)) continue;   // the fight's own copies only
-                if (!seen.Add(kv.Key)) continue;                  // already on the board being built
-                board.Add(new MinionInfo
+                if (!tags.TryGetValue(TagController, out int ctrl)) continue;
+                if (state.LocalPlayerId > 0 && ctrl == state.LocalPlayerId)
                 {
+                    bool localCopy = tags.TryGetValue(TagCopiedFrom, out int localOriginal) && localOriginal > 0;
+                    if (localCopy && !_fightLocalHasCopies)
+                    {
+                        _localFightBoard.Clear();
+                        _fightLocalHasCopies = true;
+                    }
+                    if (_fightLocalHasCopies && !localCopy) continue;
+                    var localMinion = new MinionInfo
+                    {
+                        EntityId = kv.Key, CardId = e.CardId,
+                        Attack = tags.TryGetValue(TagAtk, out int ownAtk) ? ownAtk : 0,
+                        Health = (tags.TryGetValue(TagHealth, out int ownHp) ? ownHp : 0)
+                            - (tags.TryGetValue(TagDamage, out int ownDmg) ? ownDmg : 0),
+                        Golden = tags.TryGetValue(TagPremium, out int ownPrem) && ownPrem > 0,
+                        Position = tags.TryGetValue(TagZonePosition, out int ownPos) ? ownPos : 0
+                    };
+                    AddKeyword(localMinion, tags, TagTaunt, "嘲讽");
+                    AddKeyword(localMinion, tags, TagDivineShield, "圣盾");
+                    AddKeyword(localMinion, tags, TagMegaWindfury, "超级风怒");
+                    if (!localMinion.Keywords.Contains("超级风怒")) AddKeyword(localMinion, tags, TagWindfury, "风怒");
+                    AddKeyword(localMinion, tags, TagReborn, "复生");
+                    AddKeyword(localMinion, tags, TagVenomous, "烈毒");
+                    AddKeyword(localMinion, tags, TagPoisonous, "剧毒");
+                    AddKeyword(localMinion, tags, TagStealth, "潜行");
+                    AddKeyword(localMinion, tags, TagImmune, "免疫");
+                    AddKeyword(localMinion, tags, TagLifesteal, "吸血");
+                    AddKeyword(localMinion, tags, TagResilient, "坚韧");
+                    _localFightBoard[kv.Key] = localMinion;
+                    continue;
+                }
+                int seat = _fightOpponents.Contains(ctrl) ? ctrl
+                    : ctrl == _fightMapController ? _fightPrimarySeat : 0;
+                if (seat == 0) continue;
+                bool copy = tags.TryGetValue(TagCopiedFrom, out int original) && original > 0;
+                if (copy && !_fightHasCopies)
+                {
+                    _fightBoards.Clear(); // prefer combat copies over the original board
+                    _fightHasCopies = true;
+                }
+                if (_fightHasCopies && !copy) continue;
+                if (original > 0) originalToCopy[original] = kv.Key;
+                if (!_fightBoards.TryGetValue(seat, out var board))
+                    _fightBoards[seat] = board = new Dictionary<int, MinionInfo>();
+                if (!seenFight.TryGetValue(seat, out var seen))
+                    seenFight[seat] = seen = new HashSet<int>();
+                seen.Add(kv.Key);
+                var mn = new MinionInfo
+                {
+                    EntityId = kv.Key,
                     CardId = e.CardId,
                     Attack = tags.TryGetValue(TagAtk, out int atk) ? atk : 0,
                     Health = (tags.TryGetValue(TagHealth, out int hp) ? hp : 0) - (tags.TryGetValue(TagDamage, out int dmg) ? dmg : 0),
                     Golden = tags.TryGetValue(TagPremium, out int prem) && prem > 0,
                     Position = tags.TryGetValue(TagZonePosition, out int pos) ? pos : 0
-                });
+                };
+                AddKeyword(mn, tags, TagTaunt, "嘲讽");
+                AddKeyword(mn, tags, TagDivineShield, "圣盾");
+                AddKeyword(mn, tags, TagMegaWindfury, "超级风怒");
+                if (!mn.Keywords.Contains("超级风怒")) AddKeyword(mn, tags, TagWindfury, "风怒");
+                AddKeyword(mn, tags, TagReborn, "复生");
+                AddKeyword(mn, tags, TagVenomous, "烈毒");
+                AddKeyword(mn, tags, TagPoisonous, "剧毒");
+                AddKeyword(mn, tags, TagStealth, "潜行");
+                AddKeyword(mn, tags, TagImmune, "免疫");
+                AddKeyword(mn, tags, TagLifesteal, "吸血");
+                AddKeyword(mn, tags, TagResilient, "坚韧");
+                if (board.TryGetValue(kv.Key, out var previous))
+                    mn.Buffs.AddRange(previous.Buffs);
+                board[kv.Key] = mn;
             }
-            if (board.Count > 0)
+
+            // The entity map contains the current zone for every live entity. Drop minions that
+            // left PLAY so a replay snapshot shows deaths instead of retaining the opening board.
+            foreach (var board in _fightBoards)
             {
-                board.Sort((a, b) => a.Position.CompareTo(b.Position));
-                state.LastBoards[opponent] = board;
-                _boards[opponent] = board;
+                if (!seenFight.TryGetValue(board.Key, out var seen)) seen = new HashSet<int>();
+                foreach (int entityId in board.Value.Keys.Where(id => !seen.Contains(id)).ToList())
+                    board.Value.Remove(entityId);
+            }
+
+            // ATTACHED points at the copied minion entity. Read enchantments after minions so
+            // their order in m_entityMap cannot decide whether an effect is captured.
+            foreach (var kv in _entities)
+            {
+                if (!live.Contains(kv.Key)) continue;
+                var e = kv.Value;
+                if (e.Skip) continue;
+                var tags = Tags(_mono, e.Obj);
+                if (!tags.TryGetValue(TagCardType, out int type) || type != CardTypeEnchantment) continue;
+                int attached = tags.TryGetValue(TagAttached, out int a) ? a
+                    : tags.TryGetValue(TagCardTarget, out int target) ? target : 0;
+                if (attached <= 0) continue;
+                if (originalToCopy.TryGetValue(attached, out int copy)) attached = copy;
+                foreach (var board in _fightBoards.Values)
+                {
+                    if (!board.TryGetValue(attached, out var mn)) continue;
+                    if (mn.Buffs.Any(b => b.EntityId == kv.Key)) break;
+                    int source = tags.TryGetValue(TagDisplayedCreator, out int shown) && shown > 0
+                        ? shown : tags.TryGetValue(TagCreator, out int creator) ? creator : 0;
+                    mn.Buffs.Add(new BuffInfo
+                    {
+                        EntityId = kv.Key,
+                        CardId = e.CardId,
+                        SourceCardId = source > 0 && _entities.TryGetValue(source, out var origin)
+                            ? origin.CardId : null,
+                        Attack = tags.TryGetValue(TagAtk, out int atk) ? atk : 0,
+                        Health = tags.TryGetValue(TagHealth, out int hp) ? hp : 0
+                    });
+                    break;
+                }
+            }
+
+            // Keep showing the formation as it is assembled; once setup ends, the completed
+            // snapshot above becomes the persistent last-fought board.
+            foreach (var kv in _fightBoards)
+                if (kv.Value.Count > 0)
+                {
+                    var snapshot = kv.Value.Values.OrderBy(mn => mn.Position).ToList();
+                    state.LastBoards[kv.Key] = snapshot;
+                    state.CurrentFightBoards[kv.Key] = snapshot;
+                    _boards[kv.Key] = snapshot;
+                }
+            if (state.LocalPlayerId > 0 && _localFightBoard.Count > 0)
+                state.CurrentFightBoards[state.LocalPlayerId] = _localFightBoard.Values
+                    .OrderBy(mn => mn.Position).ToList();
+            if (++_fightPolls == 5 || (_fightPolls == 10 && _fightBoards.Count == 0))
+                _log?.Invoke("board capture: poll " + _fightPolls + ", copied " + _fightHasCopies
+                    + ", boards " + string.Join(",", _fightBoards.Select(kv => kv.Key + ":" + kv.Value.Count))
+                    + ", opponents " + string.Join(",", _fightOpponents));
+        }
+
+        private static void AddKeyword(MinionInfo mn, Dictionary<int, int> tags, int tag, string label)
+        {
+            if (tags.TryGetValue(tag, out int value) && value > 0) mn.Keywords.Add(label);
+        }
+
+        private void CaptureMatchEffects(MatchState state, Dictionary<int, int> localTags, HashSet<int> live)
+        {
+            if (localTags == null || state.LocalPlayerId == 0) return;
+            var enchantments = new List<MatchEffects.Enchantment>();
+            var owned = new HashSet<string>(StringComparer.Ordinal);
+            var board = new HashSet<string>(StringComparer.Ordinal);
+            bool deityOnBoard = false;
+            if (state.Available.Contains("Aberration"))
+                foreach (var zone in state.LocalZones)
+                {
+                    if (zone.Value != ZonePlay || !_entities.TryGetValue(zone.Key, out var card)) continue;
+                    var cardTags = Tags(_mono, card.Obj);
+                    int race = cardTags.TryGetValue(200, out int value) ? value : 0;
+                    if (race == 126 || race == 26) { deityOnBoard = true; break; }
+                }
+            foreach (var kv in _entities)
+            {
+                if (!live.Contains(kv.Key)) continue;
+                var e = kv.Value;
+                if (e.CardId == null || (!MatchEffects.IsEffectCard(e.CardId)
+                    && !MatchEffects.IsRelevantOwnedCard(e.CardId))) continue;
+                var tags = Tags(_mono, e.Obj);
+                if (!tags.TryGetValue(TagController, out int controller) || controller != state.LocalPlayerId)
+                    continue;
+                if (MatchEffects.IsEffectCard(e.CardId)
+                    && tags.TryGetValue(TagCardType, out int type) && type == CardTypeEnchantment)
+                    enchantments.Add(new MatchEffects.Enchantment { CardId = e.CardId, Tags = tags });
+                if (MatchEffects.IsRelevantOwnedCard(e.CardId)
+                    && ((tags.TryGetValue(TagZone, out int zone) && (zone == ZonePlay || zone == ZoneHand))
+                        || (tags.TryGetValue(TagCardType, out int attachedType)
+                            && attachedType == CardTypeEnchantment
+                            && tags.TryGetValue(TagAttached, out int attached) && attached > 0)))
+                {
+                    owned.Add(e.CardId);
+                    if (zone == ZonePlay) board.Add(e.CardId);
+                }
+            }
+            state.Effects.AddRange(MatchEffects.Read(state, localTags, enchantments, owned, board,
+                deityOnBoard, _effectKeep));
+            if (!state.Combat)
+            {
+                _effectKeep.Clear();
+                foreach (var effect in state.Effects) _effectKeep.Add(effect.Id);
             }
         }
 
@@ -612,6 +869,8 @@ namespace LuguanWang.Game
                 if (e.CardId.StartsWith("TB_BaconShopBob", StringComparison.Ordinal)) continue;
                 tags.TryGetValue(TagPlace, out int place);
                 if (tags.TryGetValue(TagTechLevel, out int t) && t >= 1 && t <= 7) _tiers[pid] = t;
+                if (tags.TryGetValue(TagPlayerTriples, out int triple) && triple >= 0)
+                    _triples[pid] = Math.Max(_triples.TryGetValue(pid, out int old) ? old : 0, triple);
                 if (tags.TryGetValue(TagHealth, out int hp) && hp - (tags.TryGetValue(TagDamage, out int d) ? d : 0) <= 0)
                     _dead.Add(pid);
                 tags.TryGetValue(TagZone, out int zone);
@@ -635,6 +894,7 @@ namespace LuguanWang.Game
                 { info.HeroCardId = NormHero(ent.CardId); heroes++; }
                 info.Place = best.Place;
                 info.Tier = _tiers.TryGetValue(pid, out int t) ? t : info.Tier;
+                info.Triples = _triples.TryGetValue(pid, out int count) ? count : null;
                 info.Dead = _dead.Contains(pid);
                 if (_teammate.TryGetValue(pid, out int mate)) info.TeammateId = mate;
             }

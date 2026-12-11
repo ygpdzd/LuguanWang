@@ -43,17 +43,20 @@ namespace LuguanWang.Interop
                     return Result.Fail("未找到正在运行的炉石进程");
 
                 var pids = new HashSet<uint>(processes.Select(p => (uint)p.Id));
-                // HDT only drops the newest established row owned by Hearthstone.  This is
-                // deliberate: the client may have several sockets (and often a local proxy
-                // such as 127.0.0.1:7890); deleting them all makes the next reconnect fail.
-                var row = GetRows()
+                // A local proxy socket can be newer than the game socket. Dropping it reports
+                // success but does not disconnect the match, and may break the next reconnect.
+                // Keep the operation to one public server connection (game traffic uses 1119).
+                var candidates = GetRows()
                     .Where(row => pids.Contains(row.ProcessId)
-                        && row.State == TcpStateEstablished)
-                    .OrderByDescending(row => row.CreatedUtc)
-                    .FirstOrDefault();
+                        && row.State == TcpStateEstablished
+                        && IsRemoteServer(row))
+                    .OrderByDescending(row => row.RemotePortNumber == 1119)
+                    .ThenByDescending(row => row.CreatedUtc)
+                    .ToList();
+                var row = candidates.FirstOrDefault();
 
                 if (row.ProcessId == 0)
-                    return Result.Fail("未找到炉石已建立连接");
+                    return Result.Fail("未找到炉石的远程服务器连接；本机代理连接不会作为拔线目标");
 
                 int code = Delete(row);
                 if (code == 0)
@@ -67,6 +70,19 @@ namespace LuguanWang.Interop
             {
                 return Result.Fail(ex.Message);
             }
+        }
+
+        private static bool IsRemoteServer(TcpRowOwnerModule row)
+        {
+            var ip = row.RemoteIp;
+            if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any)
+                || ip.Equals(IPAddress.Broadcast)) return false;
+            byte[] bytes = ip.GetAddressBytes();
+            return bytes.Length == 4 && bytes[0] != 0 && bytes[0] != 10
+                && bytes[0] != 127 && bytes[0] != 169
+                && !(bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
+                && !(bytes[0] == 192 && bytes[1] == 168)
+                && !(bytes[0] >= 224);
         }
 
         private static int Delete(TcpRowOwnerModule row)

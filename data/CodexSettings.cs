@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
@@ -30,12 +31,37 @@ namespace LuguanWang.Data
         public static int ColumnsMinion;
         public static int ColumnsSpell;
 
+        /// <summary>Card face width in the standalone codex, independent of window width.</summary>
+        public static int CardWidth = 160;
+        public static event Action CardWidthChanged;
+        /// <summary>Width of one full-card hover preview in DIPs.</summary>
+        public static int HoverWidth = 260;
+        public static event Action HoverWidthChanged;
+
+        public static void SetHoverWidth(int width)
+        {
+            HoverWidth = Math.Clamp(width, 180, 380);
+            Save();
+            HoverWidthChanged?.Invoke();
+        }
+
+        public static void SetCardWidth(int width)
+        {
+            CardWidth = Math.Clamp(width, 100, 240);
+            Save();
+            CardWidthChanged?.Invoke();
+        }
+
         /// <summary>The order of the header's filter tabs (关键词 / 种族 / 回合), as a comma
         /// separated list of dimension keys. Any key left out is appended in its default spot.</summary>
         public static string FilterOrder = "keyword,tribe,turn";
 
         /// <summary>数据共建：局终把对局记录推送到云端、绑在登录账号下。默认关——不开就纯本地。</summary>
         public static bool ShareData;
+        /// <summary>Separate explicit consent for publishing one's own finished games.</summary>
+        public static bool ShareHistory;
+        public static bool PublicSyncPending;
+        public static string PublicAlias = "";
 
         // HUD block offsets, stored relative to Hearthstone's client rectangle.  Nullable values
         // keep old settings files compatible and let the UI distinguish an unset position from
@@ -45,6 +71,8 @@ namespace LuguanWang.Data
         public static double? HudStatsX, HudStatsY;
         public static double? HudEffectsX, HudEffectsY;
         public static double? HudPillX, HudPillY;
+        private static readonly Dictionary<string, double[]> EffectPositions =
+            new Dictionary<string, double[]>(StringComparer.Ordinal);
 
         private static readonly string Path =
             System.IO.Path.Combine(
@@ -78,6 +106,12 @@ namespace LuguanWang.Data
                 if (doc.RootElement.TryGetProperty("columnsSpell", out var cs)
                     && cs.ValueKind == JsonValueKind.Number && cs.TryGetInt32(out int colsS)
                     && colsS >= 0 && colsS <= 8) ColumnsSpell = colsS;
+                if (doc.RootElement.TryGetProperty("cardWidth", out var cw)
+                    && cw.ValueKind == JsonValueKind.Number && cw.TryGetInt32(out int width)
+                    && width >= 100 && width <= 240) CardWidth = width;
+                if (doc.RootElement.TryGetProperty("hoverWidth", out var hw)
+                    && hw.ValueKind == JsonValueKind.Number && hw.TryGetInt32(out int hoverWidth)
+                    && hoverWidth >= 180 && hoverWidth <= 380) HoverWidth = hoverWidth;
                 // One shared count from an older build: it stands for both walls.
                 if (doc.RootElement.TryGetProperty("columns", out var c)
                     && c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out int cols)
@@ -95,12 +129,35 @@ namespace LuguanWang.Data
                 if (doc.RootElement.TryGetProperty("shareData", out var sd)
                     && (sd.ValueKind == JsonValueKind.True || sd.ValueKind == JsonValueKind.False))
                     ShareData = sd.GetBoolean();
+                if (doc.RootElement.TryGetProperty("shareHistory", out var sh)
+                    && (sh.ValueKind == JsonValueKind.True || sh.ValueKind == JsonValueKind.False))
+                    ShareHistory = sh.GetBoolean();
+                if (doc.RootElement.TryGetProperty("publicSyncPending", out var pending)
+                    && (pending.ValueKind == JsonValueKind.True || pending.ValueKind == JsonValueKind.False))
+                    PublicSyncPending = pending.GetBoolean();
+                if (doc.RootElement.TryGetProperty("publicAlias", out var alias)
+                    && alias.ValueKind == JsonValueKind.String)
+                    PublicAlias = alias.GetString() ?? "";
 
                 LoadPosition(doc.RootElement, "heroes", out HudHeroesX, out HudHeroesY);
                 LoadPosition(doc.RootElement, "score", out HudScoreX, out HudScoreY);
                 LoadPosition(doc.RootElement, "stats", out HudStatsX, out HudStatsY);
                 LoadPosition(doc.RootElement, "effects", out HudEffectsX, out HudEffectsY);
                 LoadPosition(doc.RootElement, "pill", out HudPillX, out HudPillY);
+                if (doc.RootElement.TryGetProperty("effectPositions", out var positions)
+                    && positions.ValueKind == JsonValueKind.Object)
+                    foreach (var entry in positions.EnumerateObject())
+                    {
+                        if (entry.Value.ValueKind != JsonValueKind.Array || entry.Value.GetArrayLength() != 2)
+                            continue;
+                        var px = entry.Value[0];
+                        var py = entry.Value[1];
+                        if (px.ValueKind != JsonValueKind.Number || py.ValueKind != JsonValueKind.Number
+                            || !px.TryGetDouble(out double x) || !py.TryGetDouble(out double y)
+                            || double.IsNaN(x) || double.IsInfinity(x)
+                            || double.IsNaN(y) || double.IsInfinity(y)) continue;
+                        EffectPositions[entry.Name] = new[] { x, y };
+                    }
             }
             catch { /* a corrupt file is a file without opinions */ }
         }
@@ -117,13 +174,19 @@ namespace LuguanWang.Data
                     tier = LastTier,
                     columnsMinion = ColumnsMinion,
                     columnsSpell = ColumnsSpell,
+                    cardWidth = CardWidth,
+                    hoverWidth = HoverWidth,
                     filterOrder = FilterOrder,
                     shareData = ShareData,
+                    shareHistory = ShareHistory,
+                    publicSyncPending = PublicSyncPending,
+                    publicAlias = PublicAlias,
                     heroes = new { x = HudHeroesX, y = HudHeroesY },
                     score = new { x = HudScoreX, y = HudScoreY },
                     stats = new { x = HudStatsX, y = HudStatsY },
                     effects = new { x = HudEffectsX, y = HudEffectsY },
-                    pill = new { x = HudPillX, y = HudPillY }
+                    pill = new { x = HudPillX, y = HudPillY },
+                    effectPositions = EffectPositions
                 });
                 File.WriteAllText(Path, json);
             }
@@ -132,6 +195,16 @@ namespace LuguanWang.Data
 
         public static bool TryGetHudPosition(string key, out double x, out double y)
         {
+            if (key != null && key.StartsWith("effect.", StringComparison.Ordinal))
+            {
+                if (EffectPositions.TryGetValue(key.Substring(7), out var offset))
+                {
+                    x = offset[0]; y = offset[1];
+                    return true;
+                }
+                x = y = 0;
+                return false;
+            }
             double? px = null, py = null;
             switch (key)
             {
@@ -149,6 +222,12 @@ namespace LuguanWang.Data
         public static void SetHudPosition(string key, double x, double y)
         {
             if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y)) return;
+            if (key != null && key.StartsWith("effect.", StringComparison.Ordinal))
+            {
+                EffectPositions[key.Substring(7)] = new[] { x, y };
+                Save();
+                return;
+            }
             switch (key)
             {
                 case "heroes": HudHeroesX = x; HudHeroesY = y; break;

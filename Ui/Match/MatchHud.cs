@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -8,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,11 +34,14 @@ namespace LuguanWang.Ui.Match
     /// </summary>
     internal sealed class HudBlockWindow : Window
     {
-        public enum Seat { Left, TopLeft, BottomLeft, TopCenter, TopRight, BottomRight }
+        public enum Seat { Left, TopLeft, BottomLeft, TopCenter, TopWarband, TopRight, BottomRight, Effect }
 
         private readonly Seat _seat;
         private readonly string _positionKey;
         private readonly Border _surface;
+        private bool _positionSaved;
+        private int _effectSlot = -1;
+        private readonly ScaleTransform _effectScale;
         private double _offX = double.NaN, _offY;     // seat inside the game's client rect, DIPs
         private double _gx, _gy, _gw, _gh;            // the game rect, remembered for the drag
 
@@ -56,12 +61,14 @@ namespace LuguanWang.Ui.Match
         {
             _seat = seat;
             _positionKey = positionKey;
+            if (seat == Seat.Effect) _effectScale = new ScaleTransform(1, 1);
             CodexSettings.Load();
             if (!string.IsNullOrEmpty(_positionKey)
                 && CodexSettings.TryGetHudPosition(_positionKey, out double savedX, out double savedY))
             {
                 _offX = savedX;
                 _offY = savedY;
+                _positionSaved = true;
             }
 
             WindowStyle = WindowStyle.None;
@@ -79,7 +86,16 @@ namespace LuguanWang.Ui.Match
             // Bare keeps a Border only as the drag/click surface: transparent backgrounds are
             // hit-testable, so the shared-area contract rides it exactly as the paper did.
             _surface = bare
-                ? new Border { Background = Brushes.Transparent, Padding = new Thickness(4), Child = body }
+                ? new Border
+                {
+                    Background = positionKey == "warband"
+                        ? new SolidColorBrush(Color.FromArgb(0xA0, 0x36, 0x39, 0x3F))
+                        : Brushes.Transparent,
+                    CornerRadius = positionKey == "warband" ? new CornerRadius(10) : new CornerRadius(0),
+                    Padding = positionKey == "warband" ? new Thickness(8, 5, 8, 8)
+                        : seat == Seat.Effect ? new Thickness(0) : new Thickness(4),
+                    Child = body
+                }
                 : Skin.Panel(body, padX: 9, padY: 7);
             _surface.MouseLeftButtonDown += TryDrag;
             _surface.MouseMove += DragThreshold;
@@ -96,8 +112,16 @@ namespace LuguanWang.Ui.Match
         /// <summary>A block with no body hides; the follow timer skips it entirely.</summary>
         public bool HasBody => _surface.Child != null;
 
+        public void SetDefaultSlot(int slot)
+        {
+            if (_seat != Seat.Effect || _positionSaved || _effectSlot == slot) return;
+            _effectSlot = slot;
+            _offX = double.NaN;
+        }
+
         public void SetBody(FrameworkElement body)
         {
+            if (body != null && _effectScale != null) body.LayoutTransform = _effectScale;
             _surface.Child = body;
             if (body == null && IsVisible) Hide();
         }
@@ -106,6 +130,7 @@ namespace LuguanWang.Ui.Match
         {
             base.OnSourceInitialized(e);
             Handle = new WindowInteropHelper(this).Handle;
+            Native.SetToolWindow(Handle);
         }
 
         private static ContextMenu BuildMenu()
@@ -125,6 +150,12 @@ namespace LuguanWang.Ui.Match
         {
             _gx = gx; _gy = gy; _gw = gw; _gh = gh;
             if (DragHold) return;   // a drag is moving this window; the seat must not fight it
+            if (_effectScale != null)
+            {
+                double scale = Math.Clamp(1.083 * gh / 1080.0, 0.5, 3.0);
+                if (Math.Abs(_effectScale.ScaleX - scale) > 0.001)
+                    _effectScale.ScaleX = _effectScale.ScaleY = scale;
+            }
             if (double.IsNaN(_offX) && ActualWidth > 10)
             {
                 double w = ActualWidth, h = ActualHeight;
@@ -134,8 +165,18 @@ namespace LuguanWang.Ui.Match
                     case Seat.TopLeft: _offX = 8; _offY = 8; break;
                     case Seat.BottomLeft: _offX = 8; _offY = Math.Max(8, gh - h - 8); break;
                     case Seat.TopCenter: _offX = Math.Max(8, (gw - w) / 2); _offY = 6; break;
+                    case Seat.TopWarband: _offX = Math.Max(8, (gw - w) / 2); _offY = 68; break;
                     case Seat.TopRight: _offX = Math.Max(8, gw - w - 8); _offY = 8; break;
                     case Seat.BottomRight: _offX = Math.Max(8, gw - w - 8); _offY = Math.Max(8, gh - h - 8); break;
+                    case Seat.Effect:
+                        // The reference layout's first six places sit in two columns, three
+                        // rows beside the local hero. Keep further effects in those columns
+                        // above the first row, away from the hero and its action controls.
+                        int column = _effectSlot % 2;
+                        int row = _effectSlot / 2;
+                        _offX = gw / 2 + (290 + 160 * column) * gh / 1080.0;
+                        _offY = (836 + (row < 3 ? 44 * row : -44 * (row - 2))) * gh / 1080.0;
+                        break;
                 }
             }
 
@@ -211,7 +252,10 @@ namespace LuguanWang.Ui.Match
         private void SavePosition()
         {
             if (!string.IsNullOrEmpty(_positionKey))
+            {
+                _positionSaved = true;
                 CodexSettings.SetHudPosition(_positionKey, _offX, _offY);
+            }
         }
     }
 
@@ -267,6 +311,7 @@ namespace LuguanWang.Ui.Match
         {
             base.OnSourceInitialized(e);
             Handle = new WindowInteropHelper(this).Handle;
+            Native.SetToolWindow(Handle);
         }
 
         /// <summary>Pins the codex flush under the 图鉴 pill — right edges together — and runs it
@@ -308,12 +353,20 @@ namespace LuguanWang.Ui.Match
         private readonly CodexPanel _panel;
         private readonly CodexOverlayWindow _codex;
         private readonly GameLocator _locator = new GameLocator("Hearthstone", "HearthstoneBeta");
-        private readonly HudBlockWindow _heroes, _score, _stats, _effects, _pill;
-        private readonly HudBlockWindow[] _blocks;
+        private readonly HudBlockWindow _heroes, _warband, _score, _stats, _pill;
+        private readonly List<HudBlockWindow> _blocks;
+        private readonly System.Collections.Generic.Dictionary<string, HudBlockWindow> _effectWindows =
+            new System.Collections.Generic.Dictionary<string, HudBlockWindow>(StringComparer.Ordinal);
+        private readonly Dictionary<string, FrameworkElement> _effectChips = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, TextBlock> _effectValues = new(StringComparer.Ordinal);
+        private readonly List<ArtThumb> _effectArt = new();
+        private readonly Dictionary<string, int> _effectSlots = new(StringComparer.Ordinal);
         private readonly DispatcherTimer _follow;
         private MatchWatcher _watcher;
         private string _headerKey = "";
         private string _disconnectLabel = "一键拔线";
+        private int _selectedWarbandPlayerId;
+        private MatchState _currentMatch;
         private DispatcherTimer _disconnectStatusTimer;
         private DateTime _lostForegroundAt = DateTime.MinValue;
         private DateTime _nextTopmost = DateTime.MinValue;
@@ -326,6 +379,7 @@ namespace LuguanWang.Ui.Match
         /// <summary>True while a synthetic match drives the codex (--fake-match): the live
         /// reader's reports are ignored, and the blocks stay out of the way.</summary>
         public bool UseFake;
+        public bool DemoShowWarband;
 
         /// <summary>Demo mode (--demo, always with a fake match): no game needed. The blocks sit
         /// on the desktop's work area as if it were the game's client rect, fed the fake state, so
@@ -362,15 +416,14 @@ namespace LuguanWang.Ui.Match
             // Seats: the strip lives in the board's left blank column, the score tucks into the
             // bottom-left corner, the counters sit bottom-right, and the codex pill rides the
             // top-right corner. None of these cover the shop or the board's click targets.
-            _heroes = new HudBlockWindow(HudBlockWindow.Seat.Left, null, "本局玩家 · 点英雄看图鉴", positionKey: "heroes");
+            _heroes = new HudBlockWindow(HudBlockWindow.Seat.Left, null, null, positionKey: "heroes");
+            _warband = new HudBlockWindow(HudBlockWindow.Seat.TopWarband, null, null, bare: true, positionKey: "warband");
             _score = new HudBlockWindow(HudBlockWindow.Seat.BottomLeft, null, "你的名次", positionKey: "score");
             // The disconnect control lives in this block; its default is deliberately top-left.
-            _stats = new HudBlockWindow(HudBlockWindow.Seat.TopLeft, null, "对局数值 · 点法强/宝石/元素跳转图鉴", positionKey: "stats");
-            _effects = new HudBlockWindow(HudBlockWindow.Seat.TopCenter, null, "对局效果 · 法强/鲜血宝石/元素", positionKey: "effects");
+            _stats = new HudBlockWindow(HudBlockWindow.Seat.TopLeft, null, "对局信息 · 可拖动", positionKey: "stats");
             _pill = new HudBlockWindow(HudBlockWindow.Seat.TopRight, BuildPill(), "打开/拖动图鉴", bare: true, positionKey: "pill");
             _pill.ClickAction = () => OpenCodex();   // press-release clicks, press-move drags
-            _pill.ShowInTaskbar = true;   // the one always-present surface: an anchor in the taskbar
-            _blocks = new[] { _heroes, _score, _stats, _effects, _pill };
+            _blocks = new List<HudBlockWindow> { _heroes, _warband, _score, _stats, _pill };
 
             // The codex header's 收起 folds back to the pill — the same contract as the toggle.
             _panel.SetCollapse(CloseCodex);
@@ -434,6 +487,11 @@ namespace LuguanWang.Ui.Match
                 // The fake match was fed into the codex before Start; echo it into the blocks
                 // (in demo mode they show it on the desktop, otherwise they stay out of the way).
                 Update(_codexPanelState());
+                if (DemoShowWarband)
+                {
+                    int opponentId = _currentMatch?.Players.FirstOrDefault(p => !p.Local && p.CurrentOpponent)?.PlayerId ?? 0;
+                    if (opponentId != 0) SelectWarband(opponentId);
+                }
                 if (Demo)
                 {
                     foreach (HudBlockWindow b in _blocks)
@@ -466,6 +524,7 @@ namespace LuguanWang.Ui.Match
         {
             _follow.Stop();
             _watcher?.Dispose();
+            foreach (var thumb in _effectArt) thumb.Unload();
             if (_tray != null)
             {
                 _tray.Visible = false;
@@ -495,7 +554,7 @@ namespace LuguanWang.Ui.Match
             idleItem.CheckedChanged += (s, e) => Idle = idleItem.Checked;
             menu.Items.Add(idleItem);
             menu.Items.Add("打开控制中心", null, (s, e) => SettingsWindow.ShowFor(_panel));
-            menu.Items.Add("打开图鉴", null, (s, e) => OpenCodex());
+            menu.Items.Add("打开图鉴", null, (s, e) => SettingsWindow.ShowFor(_panel, "codex"));
             menu.Items.Add("我的战绩", null, (s, e) => StatsWindow.ShowFor(_panel));
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add("退出悬浮块", null, (s, e) => System.Windows.Application.Current.Shutdown());
@@ -565,18 +624,30 @@ namespace LuguanWang.Ui.Match
         private void Update(MatchState state)
         {
             _panel.FeedMatch(state);
+            if (state is { Live: true, Combat: true } && _currentMatch is { Live: true, Combat: false })
+            {
+                _selectedWarbandPlayerId = 0;
+                _warband.SetBody(null);
+            }
+            _currentMatch = state;
+            if (state is not { Live: true } && _selectedWarbandPlayerId != 0)
+            {
+                _selectedWarbandPlayerId = 0;
+                _warband.SetBody(null);
+            }
             string key = state?.HeaderKey() ?? "";
             if (key == _headerKey) return;
             _headerKey = key;
             RebuildHeroes(state);
+            RebuildWarband(state);
             RebuildScore(state);
             RebuildStats(state);
             RebuildEffects(state);
         }
 
         /// <summary>The lobby strip: one vertical column down the board's left blank area, each
-        /// seat a compact row — hero portrait, tier shield, name — and under a player who has
-        /// fought us, the board they brought. A click on any card opens the codex's sheet for it.</summary>
+        /// seat a compact row — hero portrait, tier shield, name. Clicking a portrait opens that
+        /// player's captured board in its own draggable strip at the top of the game.</summary>
         private void RebuildHeroes(MatchState m)
         {
             if (m == null || !m.Live || m.Players.Count == 0)
@@ -599,15 +670,19 @@ namespace LuguanWang.Ui.Match
                 if (hero != null)
                 {
                     var tile = new CardTile(hero, _art, 44);
-                    tile.Activate += t => OpenCodex(null, t.Card.Name);
-                    tile.ToolTip = hero.Name + "　—　点击看英雄图鉴";
+                    if (!p.Local)
+                    {
+                        int playerId = p.PlayerId;
+                        tile.Activate += t => SelectWarband(playerId);
+                        tile.ToolTip = hero.Name + "　—　点击查看上次交战战队";
+                    }
                     line.Children.Add(tile);
                     Dispatcher.CurrentDispatcher.BeginInvoke(
                         new Action(() => tile.Load()), DispatcherPriority.Background);
                 }
                 else
                 {
-                    line.Children.Add(new Border
+                    var unknownHero = new Border
                     {
                         Width = 44,
                         Height = Math.Round(44 * CardTile.Aspect),
@@ -622,8 +697,15 @@ namespace LuguanWang.Ui.Match
                             VerticalAlignment = VerticalAlignment.Center,
                             Foreground = Skin.Muted
                         },
-                        ToolTip = "未知英雄 " + (p.HeroCardId ?? "")
-                    });
+                        Cursor = p.Local ? Cursors.Arrow : Cursors.Hand,
+                        ToolTip = p.Local ? null : "点击查看上次交战战队"
+                    };
+                    if (!p.Local)
+                    {
+                        int playerId = p.PlayerId;
+                        unknownHero.MouseLeftButtonUp += (s, e) => { SelectWarband(playerId); e.Handled = true; };
+                    }
+                    line.Children.Add(unknownHero);
                 }
 
                 var info = new StackPanel
@@ -666,31 +748,88 @@ namespace LuguanWang.Ui.Match
                 line.Children.Add(info);
                 seat.Children.Add(line);
 
-                if (m.LastBoards.TryGetValue(p.PlayerId, out var board) && board.Count > 0)
-                {
-                    var minis = new WrapPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        Margin = new Thickness(0, 3, 0, 0),
-                        MaxWidth = 116
-                    };
-                    foreach (var mn in board.Take(5))
-                    {
-                        Card card = Resolve(mn.CardId);
-                        if (card == null) continue;
-                        var mini = new CardTile(card, _art, 22);
-                        mini.Activate += t => OpenCodex(null, t.Card.Name);
-                        mini.ToolTip = card.Name + (mn.Golden ? "（金色）" : "") + $"　{mn.Attack}/{mn.Health}";
-                        minis.Children.Add(mini);
-                        Dispatcher.CurrentDispatcher.BeginInvoke(
-                            new Action(() => mini.Load()), DispatcherPriority.Background);
-                    }
-                    if (minis.Children.Count > 0) seat.Children.Add(minis);
-                }
-
                 col.Children.Add(seat);
             }
             _heroes.SetBody(col);
+        }
+
+        private void SelectWarband(int playerId)
+        {
+            _selectedWarbandPlayerId = _selectedWarbandPlayerId == playerId ? 0 : playerId;
+            RebuildWarband(_currentMatch);
+        }
+
+        /// <summary>The selected rival's last captured board, separate from the lobby portraits.
+        /// The on-card gems show the captured numbers; hovering lists only gained effects.</summary>
+        private void RebuildWarband(MatchState m)
+        {
+            if (m is not { Live: true } || _selectedWarbandPlayerId == 0)
+            {
+                _warband.SetBody(null);
+                return;
+            }
+
+            PlayerInfo player = m.Players.FirstOrDefault(p => p.PlayerId == _selectedWarbandPlayerId);
+            if (player == null)
+            {
+                _selectedWarbandPlayerId = 0;
+                _warband.SetBody(null);
+                return;
+            }
+
+            var panel = new StackPanel();
+            var header = new DockPanel { LastChildFill = false, Margin = new Thickness(3, 0, 3, 4) };
+            var close = new TextBlock
+            {
+                Text = "×",
+                FontSize = 19,
+                Foreground = Skin.Muted,
+                Cursor = Cursors.Hand,
+                ToolTip = "收起战队",
+                Effect = new System.Windows.Media.Effects.DropShadowEffect
+                    { Color = Colors.Black, BlurRadius = 3, ShadowDepth = 1, Opacity = 0.9 }
+            };
+            close.MouseLeftButtonUp += (s, e) =>
+            {
+                _selectedWarbandPlayerId = 0;
+                _warband.SetBody(null);
+                e.Handled = true;
+            };
+            DockPanel.SetDock(close, Dock.Right);
+            header.Children.Add(close);
+            panel.Children.Add(header);
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            bool hasBoard = m.LastBoards.TryGetValue(player.PlayerId, out var board) && board.Count > 0;
+            if (hasBoard)
+            {
+                foreach (MinionInfo mn in board.OrderBy(x => x.Position).Take(7))
+                {
+                    Card card = Resolve(mn.CardId);
+                    if (card == null) continue;
+                    var tile = new BoardTile(card, _art, 90, mn.Attack, mn.Health, mn.Keywords, mn.Golden)
+                    {
+                        Margin = new Thickness(2, 0, 2, 0),
+                        ToolTip = MinionHover.Build(mn, _store)
+                    };
+                    ToolTipService.SetInitialShowDelay(tile, 200);
+                    ToolTipService.SetShowDuration(tile, 20000);
+                    row.Children.Add(tile);
+                    Dispatcher.CurrentDispatcher.BeginInvoke(
+                        new Action(tile.Load), DispatcherPriority.Background);
+                }
+            }
+            if (row.Children.Count == 0)
+                row.Children.Add(new TextBlock
+                {
+                    Text = hasBoard ? "已记录战队，但卡牌资料尚未匹配" : "尚无与该英雄交战的战队记录",
+                    FontFamily = Skin.Face,
+                    FontSize = 11,
+                    Foreground = Skin.Muted,
+                    Margin = new Thickness(4, 3, 4, 3)
+                });
+            panel.Children.Add(row);
+            _warband.SetBody(panel);
         }
 
         /// <summary>The local player's place, and the tavern tier it rides on.</summary>
@@ -732,12 +871,10 @@ namespace LuguanWang.Ui.Match
             {
                 if (live.Turn > 0)
                     row.Children.Add(Chip($"第 {live.Turn} 回合 · {(live.Combat ? "战斗" : "招募")} · {(live.Duos ? "双打" : "单打")}", null));
-                if (live.GoldNextTurn != 0)
-                    row.Children.Add(Chip("下回合 +" + live.GoldNextTurn + " 金", null));
                 if (live.Gold > 0)
                     row.Children.Add(Chip(live.Gold + "/" + (live.MaxGold > 0 ? live.MaxGold : 10) + " 金", null));
             }
-            row.Children.Add(Chip("我的战绩", () => StatsWindow.ShowFor(_panel)));
+            row.Children.Add(Chip("我的战绩", () => SettingsWindow.ShowFor(_panel, "history")));
             // Keep the only disconnect control at the far right of the bottom-right block.
             row.Children.Add(Chip(_disconnectLabel, DisconnectHearthstone));
             _stats.SetBody(row);
@@ -784,17 +921,123 @@ namespace LuguanWang.Ui.Match
 
         private void RebuildEffects(MatchState m)
         {
-            if (m is not { Live: true })
+            if (m is not { Live: true }) _effectSlots.Clear();
+            var active = m is { Live: true }
+                ? m.Effects.Where(e => !string.IsNullOrEmpty(e.Id) && !string.IsNullOrEmpty(e.Text)).ToList()
+                : new System.Collections.Generic.List<MatchEffectInfo>();
+            var activeIds = new System.Collections.Generic.HashSet<string>(active.Select(e => e.Id),
+                StringComparer.Ordinal);
+            foreach (var previous in _effectWindows)
+                if (!activeIds.Contains(previous.Key)) previous.Value.SetBody(null);
+
+            foreach (var effect in active)
             {
-                _effects.SetBody(null);
-                return;
+                if (!_effectSlots.TryGetValue(effect.Id, out int slot))
+                {
+                    slot = 0;
+                    while (_effectSlots.Values.Contains(slot)) slot++;
+                    _effectSlots.Add(effect.Id, slot);
+                }
+                if (!_effectWindows.TryGetValue(effect.Id, out var window))
+                {
+                    window = new HudBlockWindow(HudBlockWindow.Seat.Effect, null, null,
+                        bare: true, positionKey: "effect." + effect.Id);
+                    window.ClickAction = effect.Id switch
+                    {
+                        "spell" => () => OpenCodex("tavernspell"),
+                        "gem" => () => OpenCodex("Quilboar", tribe: true),
+                        "elemental" or "elementalShop" => () => OpenCodex("Elemental", tribe: true),
+                        _ => null
+                    };
+                    _effectWindows.Add(effect.Id, window);
+                    _blocks.Add(window);
+                }
+                window.SetDefaultSlot(slot);
+                if (!_effectChips.TryGetValue(effect.Id, out var chip))
+                {
+                    chip = EffectChip(effect, out var value);
+                    _effectChips.Add(effect.Id, chip);
+                    _effectValues.Add(effect.Id, value);
+                }
+                _effectValues[effect.Id].Text = effect.Text;
+                if (!window.HasBody)
+                    window.SetBody(chip);
             }
-            var row = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 620 };
-            row.Children.Add(Chip($"法强 +{m.SpellAttack}/+{m.SpellHealth}", () => OpenCodex("tavernspell")));
-            row.Children.Add(Chip("宝石 +" + (1 + m.GemAttack) + "/+" + (1 + m.GemHealth), () => OpenCodex("Quilboar", tribe: true)));
-            row.Children.Add(Chip($"元素 +{m.ElementalAttack}/+{m.ElementalHealth}", () => OpenCodex("Elemental", tribe: true)));
-            _effects.SetBody(row);
         }
+
+        // The reference HUD uses the art of a representative card, not a written effect name.
+        // Several reference IDs are absent from our curated card set; those use vector marks.
+        private static readonly Dictionary<string, string> EffectArtIds = new(StringComparer.Ordinal)
+        {
+            ["spell"] = "BG28_168", ["gold"] = "BG28_800", ["maxGold"] = "BG28_805",
+            ["refresh"] = "BGS_116", ["fodder"] = "BG35_150t", ["shop"] = "BG28_886",
+            ["shopOne"] = "BG34_444", ["barrage"] = "BG34_689", ["gem"] = "BG20_GEM",
+            ["undead"] = "BG25_011", ["elemental"] = "BG32_841",
+            ["elementalShop"] = "BG28_707", ["whelp"] = "BG22_HERO_305t",
+            ["deity"] = "BGFYM_000", ["volumizer"] = "BG34_170t",
+            ["lobster"] = "BG36_202", ["beetle"] = "BG28_603t"
+        };
+
+        private FrameworkElement EffectChip(MatchEffectInfo effect, out TextBlock valueBlock)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var symbol = new Border
+            {
+                Width = 36, Height = 36, CornerRadius = new CornerRadius(18),
+                Background = new SolidColorBrush(Color.FromRgb(0x34, 0x40, 0x52)),
+                Child = new Path { Data = Geometry.Parse(EffectMark(effect.Id)),
+                    Stroke = new SolidColorBrush(Skin.GoldHot),
+                    StrokeThickness = 1.8, Fill = Brushes.Transparent, Stretch = Stretch.Uniform,
+                    Margin = new Thickness(5) }
+            };
+            var icon = new Grid { Width = 36, Height = 36, Margin = new Thickness(0, 0, 6, 0) };
+            icon.Children.Add(symbol);
+            if (EffectArtIds.TryGetValue(effect.Id, out var id) && _store.ByExternalId(id) is Card card)
+            {
+                var thumb = new ArtThumb(card, _art, 36, oval: true)
+                    { Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+                _effectArt.Add(thumb);
+                icon.Children.Add(thumb);
+                thumb.Load();
+            }
+            row.Children.Add(icon);
+            valueBlock = new TextBlock
+            {
+                Text = effect.Text,
+                FontFamily = Skin.Face,
+                FontSize = 17,
+                FontWeight = FontWeights.Bold,
+                Foreground = Skin.Text,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            row.Children.Add(valueBlock);
+            var chip = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x20, 0x1B, 0x16)),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(1, 1, 9, 1),
+                ToolTip = effect.Label,
+                Child = row
+            };
+            return chip;
+        }
+
+        private static string EffectMark(string id) => id switch
+        {
+            "gold" or "maxGold" => "M12 3 A9 9 0 1 1 11.9 3 Z M12 7 L12 17 M8 9 L16 9 M8 15 L16 15",
+            "refresh" or "fodder" => "M4 12 A8 8 0 1 1 9 19 M4 12 L4 5 M4 12 L11 12",
+            "shop" or "shopOne" => "M3 9 L5 4 L19 4 L21 9 L19 12 L19 20 L5 20 L5 12 Z M9 20 L9 13 L15 13 L15 20",
+            "barrage" or "spell" => "M12 2 L14 9 L21 12 L14 15 L12 22 L10 15 L3 12 L10 9 Z",
+            "gem" => "M7 4 L17 4 L22 10 L12 21 L2 10 Z M2 10 L22 10 M7 4 L12 10 L17 4",
+            "elemental" or "elementalShop" => "M12 2 L18 9 L16 17 L12 22 L8 17 L6 9 Z",
+            "volumizer" => "M4 20 L4 13 L9 13 L9 8 L15 8 L15 4 L20 4 L20 20 Z",
+            "lobster" => "M4 5 L9 9 L12 5 L15 9 L20 5 M6 11 L9 17 L12 20 L15 17 L18 11",
+            "beetle" => "M12 4 C5 4 4 10 5 16 C7 23 17 23 19 16 C20 10 19 4 12 4 Z M12 4 L12 21 M4 10 L20 10",
+            "undead" => "M12 3 C6 3 4 8 5 14 L8 17 L8 21 L16 21 L16 17 L19 14 C20 8 18 3 12 3 Z M8 11 L10 11 M14 11 L16 11",
+            "whelp" => "M3 18 L8 8 L12 13 L16 8 L21 18 L15 16 L12 21 L9 16 Z",
+            "deity" => "M12 2 L15 9 L22 12 L15 15 L12 22 L9 15 L2 12 L9 9 Z M12 9 A3 3 0 1 1 11.9 9 Z",
+            _ => "M12 2 L20 12 L12 22 L4 12 Z"
+        };
 
         private void ShowDisconnectResult(string label)
         {

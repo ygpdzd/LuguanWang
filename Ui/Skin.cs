@@ -16,29 +16,26 @@ namespace LuguanWang.Ui
     /// </summary>
     internal static class Skin
     {
-        public static readonly Color Gold = Color.FromRgb(0xC6, 0x9C, 0x4E);
-        public static readonly Color GoldHot = Color.FromRgb(0xFF, 0xC4, 0x5C);
-        public static readonly Color TextTone = Color.FromRgb(0xF1, 0xE7, 0xD4);
-        public static readonly Color Dim = Color.FromRgb(0x9D, 0x92, 0x80);
+        public static readonly Color Gold = Color.FromRgb(0xC6, 0xA7, 0x72);
+        public static readonly Color GoldHot = Color.FromRgb(0xE4, 0xC3, 0x8C);
+        public static readonly Color TextTone = Color.FromRgb(0xF2, 0xF3, 0xF5);
+        public static readonly Color Dim = Color.FromRgb(0xA0, 0xA6, 0xAF);
 
         public static readonly FontFamily Face = new FontFamily("Microsoft YaHei UI, Segoe UI, Arial");
 
         public static readonly Brush Text = Frozen(new SolidColorBrush(TextTone));
         public static readonly Brush Muted = Frozen(new SolidColorBrush(Dim));
         public static readonly Brush Accent = Frozen(new SolidColorBrush(GoldHot));
-        public static readonly Brush Line = Frozen(new SolidColorBrush(Color.FromArgb(0x55, 0xC6, 0x9C, 0x4E)));
-        public static readonly Brush LineSoft = Frozen(new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)));
+        public static readonly Brush Line = Frozen(new SolidColorBrush(Color.FromArgb(0x35, 0xC1, 0xC7, 0xD0)));
+        public static readonly Brush LineSoft = Frozen(new SolidColorBrush(Color.FromArgb(0x1A, 0xC1, 0xC7, 0xD0)));
+        public static readonly Brush Canvas = B(Color.FromRgb(0x10, 0x13, 0x19));
+        public static readonly Brush Surface = B(Color.FromRgb(0x1A, 0x1E, 0x26));
+        public static readonly Brush SurfaceRaised = B(Color.FromRgb(0x24, 0x29, 0x32));
 
-        /// <summary>Panel paper: the game's own carved wood — a painterly oak texture with a
-        /// decorative frame line, darkened enough that light text still reads on it. Stretch
-        /// (not tile): the texture is a full panel painting, and tiling would repeat its frame.
-        /// The old flat gradient survives as PaperFlat for surfaces that sit on top of it.</summary>
-        public static readonly Brush Paper = Wood();
+        /// <summary>Shared neutral surface for windows and overlay panels.</summary>
+        public static readonly Brush Paper = Surface;
 
-        public static readonly Brush PaperFlat = Frozen(new LinearGradientBrush(
-            Color.FromArgb(0xF0, 0x16, 0x12, 0x0B),
-            Color.FromArgb(0xE6, 0x0B, 0x09, 0x06),
-            90));
+        public static readonly Brush PaperFlat = Surface;
 
         /// <summary>The carved oak panel, shared and frozen. Fill (not tile): the texture is a
         /// full panel painting, and stretching it to whatever shape the panel is keeps its frame
@@ -64,33 +61,14 @@ namespace LuguanWang.Ui
             }
         }
 
-        /// <summary>A Hearthstone-flavoured button, painted: the active state is a polished gold
-        /// plate, beveled bright at the top and shadowed at the bottom; the resting state is the
-        /// same plate unlit — dark bronze. Painted gradients, no textures.</summary>
+        /// <summary>Subtle selected and resting backgrounds for codex controls.</summary>
         public static Brush GoldPlate(bool hot = false)
         {
-            var gradient = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(0, 1)
-            };
-            if (hot)
-            {
-                gradient.GradientStops.Add(new GradientStop(Color.FromRgb(0xFF, 0xE9, 0xA8), 0));
-                gradient.GradientStops.Add(new GradientStop(Color.FromRgb(0xF7, 0xC8, 0x5A), 0.45));
-                gradient.GradientStops.Add(new GradientStop(Color.FromRgb(0xC8, 0x8E, 0x2E), 1));
-            }
-            else
-            {
-                gradient.GradientStops.Add(new GradientStop(Color.FromRgb(0x8A, 0x7A, 0x58), 0));
-                gradient.GradientStops.Add(new GradientStop(Color.FromRgb(0x4E, 0x42, 0x30), 0.5));
-                gradient.GradientStops.Add(new GradientStop(Color.FromRgb(0x2E, 0x26, 0x1A), 1));
-            }
-            return Frozen(gradient);
+            return hot ? Alpha(Gold, 0x42) : SurfaceRaised;
         }
 
-        /// <summary>Ink on a bone/gold capsule: the game's own dark roast, readable on both states.</summary>
-        public static readonly Brush Ink = Frozen(new SolidColorBrush(Color.FromRgb(0x40, 0x2B, 0x12)));
+        /// <summary>Text ink for controls that once used the capsule art.</summary>
+        public static readonly Brush Ink = Text;
 
         private static readonly System.Collections.Generic.Dictionary<(bool hot, bool cap, bool flip), ImageSource> CapsuleCache
             = new System.Collections.Generic.Dictionary<(bool hot, bool cap, bool flip), ImageSource>();
@@ -161,9 +139,9 @@ namespace LuguanWang.Ui
             return new Border
             {
                 Background = Paper,
-                BorderBrush = Alpha(Gold, 0xB4),
-                BorderThickness = new Thickness(2),
-                CornerRadius = new CornerRadius(10),
+                BorderBrush = LineSoft,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(padX, padY, padX, padY),
                 Child = child
             };

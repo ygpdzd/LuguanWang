@@ -38,9 +38,10 @@ namespace LuguanWang.Ui.Codex
                 + _art.CachedCount + " cached, " + CardTile.Created + " tiles built");
 
             Title = "炉管王 · 图鉴";
-            Width = 1320;
-            Height = 880;
-            MinWidth = compact ? 320 : 720;     // the strip shape shot-checks down to its HUD width
+            ShowInTaskbar = false;
+            Width = compact ? 340 : 720;
+            Height = 800;
+            MinWidth = compact ? 320 : 560;
             MinHeight = 520;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = Brushes.Black;

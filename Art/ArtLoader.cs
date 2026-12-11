@@ -233,12 +233,14 @@ namespace LuguanWang.Art
             {
                 path = GoldenPathOf(card);
                 if (path == null) return null;
-                // Only the pack's English golden on disk? Ask for the Chinese one in the back­
-                // ground; this decode still shows the English print rather than an empty pane.
+                // A printed English card is misleading in the Chinese codex. Until the Chinese
+                // render arrives, let the caller show its localized text placeholder.
                 string zh = Path.Combine(_fetched, card.Id + "_full_g.webp");
-                if (!string.Equals(path, zh, StringComparison.OrdinalIgnoreCase) &&
-                    !_goldUnfetchable.Contains(card.Id) && File.Exists(zh) == false)
+                if (!string.Equals(path, zh, StringComparison.OrdinalIgnoreCase))
+                {
                     _ = FetchGoldenAsync(card);
+                    return null;
+                }
             }
             else if (cropArt)
             {
@@ -265,12 +267,14 @@ namespace LuguanWang.Art
             }
             else
             {
-                // English art on disk is a fallback, not the answer: what is on disk is drawn now,
-                // and the Chinese render is fetched in the background — waiting for it would leave
-                // the first visit to a set as a wall of empty paper for as long as the site takes.
-                // When it lands, Fetched tells the panel to swap the picture in place.
+                // The card face contains printed language. Keep the Chinese text placeholder
+                // visible until the Chinese render is ready, including when offline.
                 path = PathOf(card, out bool chinese);
-                if (!chinese) _ = FetchAsync(card, CancellationToken.None);
+                if (!chinese)
+                {
+                    _ = FetchAsync(card, CancellationToken.None);
+                    return null;
+                }
             }
             if (path == null) return null;
 

@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using LuguanWang.Art;
 using LuguanWang.Data;
 
@@ -48,6 +52,8 @@ namespace LuguanWang.Ui.Codex
         private const double CropR = (74 + CropW) / 307.0, CropB = (93 + CropH) / 404.0;
 
         private static ImageSource _frame, _gemAttack, _gemHealth;
+        private static readonly object WindFramesLock = new object();
+        private static ImageSource[][] _windFrames;
 
         private readonly Card _card;
         private readonly ArtLoader _art;
@@ -56,16 +62,22 @@ namespace LuguanWang.Ui.Codex
         private readonly double _cw, _ch;       // the full canvas, rendered under this tile
         private CancellationTokenSource _cancel;
 
-        public BoardTile(Card card, ArtLoader art, double width)
+        public BoardTile(Card card, ArtLoader art, double width, int? attack = null, int? health = null,
+            IEnumerable<string> keywords = null, bool golden = false)
         {
             _card = card;
             _art = art;
+            Background = Brushes.Transparent;  // the whole cropped card accepts hover, including transparent art edges
             UseLayoutRounding = true;           // whole-pixel placement: small tiles go soft otherwise
-            // `width` is the crop's width; the canvas behind it is correspondingly larger.
-            _cw = width * 307.0 / CropW;
+            // Keyword layers extend beyond the portrait and gems. Reserve their full bounds in
+            // opponent boards; codex tiles keep the tighter crop used by the card wall.
+            bool combat = keywords != null || golden;
+            double cropX = combat ? 29 : 74, cropY = combat ? 62 : 93;
+            double cropW = combat ? 272 : CropW, cropH = combat ? 328 : CropH;
+            _cw = width * 307.0 / cropW;
             _ch = Math.Round(_cw * 404 / 307.0);
             Width = width;
-            Height = Math.Round(width * CropH / CropW);
+            Height = Math.Round(width * cropH / cropW);
 
             double cx = HoleCx * _cw, cy = HoleCy * _ch;
             double rx = HoleRx * _cw, ry = HoleRy * _ch;
@@ -78,10 +90,13 @@ namespace LuguanWang.Ui.Codex
                 Height = _ch,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(-CropL * _cw, -CropT * _ch, 0, 0),
-                Clip = new RectangleGeometry(new Rect(CropL * _cw, CropT * _ch,
-                    CropR * _cw - CropL * _cw, CropB * _ch - CropT * _ch))
+                Margin = new Thickness(-cropX / 307.0 * _cw, -cropY / 404.0 * _ch, 0, 0),
+                Clip = new RectangleGeometry(new Rect(cropX / 307.0 * _cw, cropY / 404.0 * _ch,
+                    cropW / 307.0 * _cw, cropH / 404.0 * _ch))
             };
+
+            var active = keywords?.Distinct().ToArray() ?? Array.Empty<string>();
+            if (active.Contains("嘲讽")) canvasGrid.Children.Add(Full(Load(golden ? "taunt-gold.png" : "taunt.png")));
 
             // The art, cropped to the frame's oval window and centred in it.
             _artCanvas = new Canvas();
@@ -102,13 +117,21 @@ namespace LuguanWang.Ui.Codex
             artClip.Children.Add(_artCanvas);
             canvasGrid.Children.Add(artClip);
 
-            canvasGrid.Children.Add(Full(_frame ??= Load("frame.png")));
+            if (active.Contains("潜行")) canvasGrid.Children.Add(Full(Load("stealth.png")));
+            canvasGrid.Children.Add(Full(golden ? Load("frame-gold.png") : (_frame ??= Load("frame.png"))));
+            if (active.Contains("复生")) canvasGrid.Children.Add(Full(Load("reborn.png")));
+            if (active.Contains("圣盾")) canvasGrid.Children.Add(Full(Load("divine-shield.png")));
+            if (active.Contains("坚韧")) canvasGrid.Children.Add(Full(Load("resilient.png")));
             canvasGrid.Children.Add(Full(_gemAttack ??= Load("gem-attack.png")));
             canvasGrid.Children.Add(Full(_gemHealth ??= Load("gem-health.png")));
-
+            if (active.Contains("剧毒")) canvasGrid.Children.Add(Full(Load("poisonous.png")));
+            else if (active.Contains("烈毒")) canvasGrid.Children.Add(Full(Load("venomous.png")));
+            else if (active.Contains("亡语")) canvasGrid.Children.Add(Full(Load("deathrattle.png")));
+            if (active.Contains("风怒") || active.Contains("超级风怒"))
+                AddWindfury(canvasGrid);
             // The numbers ride on the gems' measured centres, sized to the gem.
-            if (_card.Attack is int atk) canvasGrid.Children.Add(Number(atk, AttackCx * _cw, (AttackCy + NumDy) * _ch));
-            if (_card.Health is int hp) canvasGrid.Children.Add(Number(hp, HealthCx * _cw, (HealthCy + NumDy) * _ch));
+            if ((attack ?? _card.Attack) is int atk) canvasGrid.Children.Add(Number(atk, AttackCx * _cw, (AttackCy + NumDy) * _ch));
+            if ((health ?? _card.Health) is int hp) canvasGrid.Children.Add(Number(hp, HealthCx * _cw, (HealthCy + NumDy) * _ch));
 
             Children.Add(canvasGrid);
         }
@@ -180,6 +203,68 @@ namespace LuguanWang.Ui.Codex
             // bilinear sampling turns those edges to mush, so these get the high-quality path.
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
             return image;
+        }
+
+        /// <summary>The game's idle prefab scrolls the FX_Wind1 texture over two fixed meshes.
+        /// Pre-rendered UV frames reproduce that motion; no card-layer translation is involved.</summary>
+        private void AddWindfury(Grid canvasGrid)
+        {
+            var frames = WindFrames();
+            if (frames == null) return;
+
+            var curls = new Image[2];
+            for (int i = 0; i < curls.Length; i++)
+            {
+                var curl = new Image
+                {
+                    Source = frames[i][0],
+                    Width = 200.0 / 307 * _cw,
+                    Height = 185.0 / 404 * _ch,
+                    Stretch = Stretch.Fill,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(70.0 / 307 * _cw, 105.0 / 404 * _ch, 0, 0),
+                    IsHitTestVisible = false
+                };
+                RenderOptions.SetBitmapScalingMode(curl, BitmapScalingMode.HighQuality);
+                curls[i] = curl;
+                canvasGrid.Children.Add(curl);
+            }
+
+            var clock = new Stopwatch();
+            var timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(50) };
+            timer.Tick += (s, e) =>
+            {
+                double seconds = clock.Elapsed.TotalSeconds;
+                curls[0].Source = frames[0][(int)(seconds * 20) % frames[0].Length];
+                curls[1].Source = frames[1][(int)(seconds * 20) % frames[1].Length];
+            };
+            canvasGrid.Loaded += (s, e) => { clock.Restart(); timer.Start(); };
+            canvasGrid.Unloaded += (s, e) => { timer.Stop(); clock.Stop(); };
+        }
+
+        private static ImageSource[][] WindFrames()
+        {
+            lock (WindFramesLock)
+            {
+                if (_windFrames != null) return _windFrames;
+                var result = new ImageSource[2][];
+                for (int curl = 0; curl < 2; curl++)
+                {
+                    var atlas = Load($"windfury-curl-{curl + 1}.png") as BitmapSource;
+                    if (atlas == null) return null;
+                    int count = curl == 0 ? 140 : 160;
+                    result[curl] = new ImageSource[count];
+                    for (int i = 0; i < count; i++)
+                    {
+                        var frame = new CroppedBitmap(atlas,
+                            new Int32Rect((i % 10) * 200, (i / 10) * 185, 200, 185));
+                        frame.Freeze();
+                        result[curl][i] = frame;
+                    }
+                }
+                return _windFrames = result;
+            }
         }
 
         private OutlinedText Number(int value, double cx, double cy)

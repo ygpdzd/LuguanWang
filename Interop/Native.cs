@@ -95,6 +95,10 @@ namespace LuguanWang.Interop
         public static void SetExStyle(IntPtr hwnd, long style) =>
             SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(style));
 
+        /// <summary>Keep a floating surface out of the Alt+Tab window list.</summary>
+        public static void SetToolWindow(IntPtr hwnd) =>
+            SetExStyle(hwnd, GetExStyle(hwnd) | WS_EX_TOOLWINDOW);
+
         /// <summary>Window title, for the log and for telling two game windows apart.</summary>
         public static string TitleOf(IntPtr hwnd)
         {

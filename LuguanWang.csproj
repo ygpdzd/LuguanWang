@@ -32,6 +32,11 @@
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The BepInEx replay bridge is built and deployed as a separate Hearthstone plugin. -->
+    <Compile Remove="ReplayBridge\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.5" />
   </ItemGroup>
 
