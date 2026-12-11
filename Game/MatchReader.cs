@@ -387,6 +387,11 @@ namespace LuguanWang.Game
                                 if (!live.Contains(id)) _entities.Remove(id);
 
                         heroes = SeatsFromEntities(m, state);
+                        if (nextOpponent <= 0 && mapOpponent > 0)
+                        {
+                            int mappedSeat = SeatForController(m, mapOpponent);
+                            if (mappedSeat > 0) state.OpponentPlayerId = mappedSeat;
+                        }
                         CaptureBoards(state, setup, nextOpponent, nextOpponentMate, mapOpponent, live);
                         CaptureHand(state);
                         CaptureMatchEffects(state, localTags, live);
@@ -576,6 +581,19 @@ namespace LuguanWang.Game
         /// be brief or absent on a poll; combat provides the second opportunity. Keep the opponent
         /// seats fixed until the fight ends, because NEXT_OPPONENT may already point to next round.
         /// </summary>
+        private int SeatForController(Mono m, int controller)
+        {
+            foreach (var entity in _entities.Values)
+            {
+                if (entity.Skip || entity.CardId == null) continue;
+                var tags = Tags(m, entity.Obj);
+                if (!tags.TryGetValue(TagCardType, out int type) || type != CardTypeHero) continue;
+                if (!tags.TryGetValue(TagController, out int owner) || owner != controller) continue;
+                if (tags.TryGetValue(TagPlayerId, out int seat) && seat > 0) return seat;
+            }
+            return 0;
+        }
+
         private void CaptureBoards(MatchState state, int setup, int nextOpponent, int nextOpponentMate, int mapOpponent, HashSet<int> live)
         {
             bool up = setup > 0 || state.Combat;
@@ -588,14 +606,19 @@ namespace LuguanWang.Game
                 _fightPolls = 0;
                 _fightMapController = mapOpponent;
                 _fightPrimarySeat = 0;
-                // m_playerMap keys are entity-map keys in current clients. A key such as 11
-                // need not be a leaderboard seat (1..8), so never save a board under it when
-                // NEXT_OPPONENT names an actual hero seat.
-                if (nextOpponent > 0 && state.Players.Any(p => p.PlayerId == nextOpponent))
+                // NEXT_OPPONENT is the leaderboard seat id. Keep it even while the hero
+                // entity has not appeared in this poll; m_playerMap's key may instead be a
+                // controller/entity id (for example 12), which must never become a board key.
+                if (nextOpponent > 0)
+                {
+                    _fightPrimarySeat = nextOpponent;
                     _fightOpponents.Add(nextOpponent);
-                else if (mapOpponent > 0 && state.Players.Any(p => p.PlayerId == mapOpponent))
-                    _fightOpponents.Add(mapOpponent);
-                _fightPrimarySeat = _fightOpponents.FirstOrDefault();
+                }
+                else if (state.OpponentPlayerId > 0)
+                {
+                    _fightPrimarySeat = state.OpponentPlayerId;
+                    _fightOpponents.Add(state.OpponentPlayerId);
+                }
                 if (nextOpponentMate > 0) _fightOpponents.Add(nextOpponentMate);
                 _log?.Invoke("board capture: started turn " + state.Turn + ", setup " + setup
                     + ", combat " + state.Combat + ", map " + mapOpponent
