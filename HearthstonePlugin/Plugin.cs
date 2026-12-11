@@ -71,7 +71,9 @@ namespace LuguanWang.BepInEx
             var panelObject = new GameObject("DisconnectPanel");
             panelObject.transform.SetParent(_canvas.transform, false);
             var panel = panelObject.AddComponent<Image>();
-            panel.color = new Color(0.04f, 0.05f, 0.07f, 0.92f);
+            panel.sprite = LoadSprite("wood.png");
+            panel.type = panel.sprite == null ? Image.Type.Simple : Image.Type.Sliced;
+            panel.color = new Color(1f, 1f, 1f, 0.94f);
             var panelRect = panel.rectTransform;
             panelRect.anchorMin = new Vector2(0, 1);
             panelRect.anchorMax = new Vector2(0, 1);
@@ -106,7 +108,9 @@ namespace LuguanWang.BepInEx
             var go = new GameObject("DisconnectButton");
             go.transform.SetParent(parent, false);
             var image = go.AddComponent<Image>();
-            image.color = new Color(0.15f, 0.42f, 0.72f, 1f);
+            image.sprite = LoadSprite("goldbtn.png");
+            image.type = image.sprite == null ? Image.Type.Simple : Image.Type.Sliced;
+            image.color = Color.white;
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
             var rect = image.rectTransform;
@@ -114,6 +118,25 @@ namespace LuguanWang.BepInEx
             rect.anchoredPosition = position; rect.sizeDelta = dimensions;
             CreateText(go.transform, label, 12, new Vector2(8, -3), new Vector2(dimensions.x - 16, dimensions.y - 6)).alignment = TextAnchor.MiddleCenter;
             return button;
+        }
+
+        private static Sprite LoadSprite(string name)
+        {
+            try
+            {
+                string path = System.IO.Path.Combine(Paths.PluginPath, "LuguanWang", "Assets", name);
+                if (!System.IO.File.Exists(path))
+                    path = System.IO.Path.Combine(Paths.PluginPath, name);
+                if (!System.IO.File.Exists(path)) return null;
+                byte[] bytes = System.IO.File.ReadAllBytes(path);
+                var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (!texture.LoadImage(bytes)) return null;
+                texture.name = "LuguanWang." + name;
+                return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
+                    new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect,
+                    new Vector4(16, 16, 16, 16));
+            }
+            catch { return null; }
         }
 
         private System.Collections.IEnumerator DisconnectFromHud()
