@@ -73,7 +73,7 @@ namespace LuguanWang.BepInEx
             var panel = panelObject.AddComponent<Image>();
             panel.sprite = LoadSprite("wood.png");
             panel.type = panel.sprite == null ? Image.Type.Simple : Image.Type.Sliced;
-            panel.color = new Color(1f, 1f, 1f, 0.94f);
+            panel.color = panel.sprite == null ? new Color(0.08f, 0.045f, 0.02f, 0.96f) : new Color(1f, 1f, 1f, 0.94f);
             var panelRect = panel.rectTransform;
             panelRect.anchorMin = new Vector2(0, 1);
             panelRect.anchorMax = new Vector2(0, 1);
@@ -110,7 +110,7 @@ namespace LuguanWang.BepInEx
             var image = go.AddComponent<Image>();
             image.sprite = LoadSprite("goldbtn.png");
             image.type = image.sprite == null ? Image.Type.Simple : Image.Type.Sliced;
-            image.color = Color.white;
+            image.color = image.sprite == null ? new Color(0.46f, 0.23f, 0.05f, 1f) : Color.white;
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
             var rect = image.rectTransform;
