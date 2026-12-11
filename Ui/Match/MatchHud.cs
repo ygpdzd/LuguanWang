@@ -895,7 +895,22 @@ namespace LuguanWang.Ui.Match
                 // HDT waits briefly before deleting the TCP row so the current game action can
                 // settle; keep the same timing for the in-game button.
                 await Task.Delay(TimeSpan.FromSeconds(DisconnectDelaySeconds));
-                var result = await Task.Run(() => HearthstoneDisconnect.Disconnect());
+                HearthstoneDisconnect.Result result;
+                try
+                {
+                    // Prefer the in-client endpoint. It can select the connection from the
+                    // actual Hearthstone PID without the desktop process racing a reconnect.
+                    string internalReply = await ReplayWatcher.InternalAsync("disconnect");
+                    if (internalReply.StartsWith("disconnected ", StringComparison.Ordinal))
+                        result = HearthstoneDisconnect.Result.Ok(internalReply.Substring("disconnected ".Length));
+                    else
+                        result = await Task.Run(() => HearthstoneDisconnect.Disconnect());
+                }
+                catch (TimeoutException)
+                {
+                    // Older installs may not have the embedded plugin yet.
+                    result = await Task.Run(() => HearthstoneDisconnect.Disconnect());
+                }
                 string text = result.Success
                     ? "已断开炉石连接" + (string.IsNullOrEmpty(result.Message) ? "" : "（" + result.Message + "）")
                     : result.Message;

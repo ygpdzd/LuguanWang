@@ -34,6 +34,7 @@
   <ItemGroup>
     <!-- The BepInEx replay bridge is built and deployed as a separate Hearthstone plugin. -->
     <Compile Remove="ReplayBridge\**\*.cs" />
+    <Compile Remove="HearthstonePlugin\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>

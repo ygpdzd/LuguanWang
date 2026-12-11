@@ -150,6 +150,19 @@ namespace LuguanWang.Game
             return Encoding.UTF8.GetString(reply.Buffer);
         }
 
+        /// <summary>Send a command to the in-client LuguanWang plugin.</summary>
+        internal static async Task<string> InternalAsync(string command)
+        {
+            using var udp = new UdpClient();
+            byte[] bytes = Encoding.UTF8.GetBytes(command);
+            await udp.SendAsync(bytes, bytes.Length, "127.0.0.1", 3725).ConfigureAwait(false);
+            var receive = udp.ReceiveAsync();
+            if (await Task.WhenAny(receive, Task.Delay(900)).ConfigureAwait(false) != receive)
+                throw new TimeoutException("炉石内插件无响应");
+            var reply = await receive.ConfigureAwait(false);
+            return Encoding.UTF8.GetString(reply.Buffer);
+        }
+
         internal static async Task<string> LeaveAsync()
         {
             using var udp = new UdpClient();
