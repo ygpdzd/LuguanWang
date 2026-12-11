@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using BepInEx;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace LuguanWang.BepInEx
 {
@@ -23,6 +24,9 @@ namespace LuguanWang.BepInEx
         private const int Port = 3725;
         private readonly ConcurrentQueue<Request> _queue = new ConcurrentQueue<Request>();
         private UdpClient _socket;
+        private Canvas _canvas;
+        private Text _statusText;
+        private Button _disconnectButton;
 
         private sealed class Request
         {
@@ -32,6 +36,7 @@ namespace LuguanWang.BepInEx
 
         private void Awake()
         {
+            CreateNativeHud();
             try
             {
                 _socket = new UdpClient(new IPEndPoint(IPAddress.Loopback, Port));
@@ -42,6 +47,73 @@ namespace LuguanWang.BepInEx
             {
                 Logger.LogError("LuguanWang client endpoint could not start: " + ex.Message);
             }
+        }
+
+        private void CreateNativeHud()
+        {
+            var root = new GameObject("LuguanWang.NativeHud");
+            DontDestroyOnLoad(root);
+            _canvas = root.AddComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.sortingOrder = 32000;
+            root.AddComponent<CanvasScaler>();
+            root.AddComponent<GraphicRaycaster>();
+
+            var panelObject = new GameObject("DisconnectPanel");
+            panelObject.transform.SetParent(_canvas.transform, false);
+            var panel = panelObject.AddComponent<Image>();
+            panel.color = new Color(0.04f, 0.05f, 0.07f, 0.92f);
+            var panelRect = panel.rectTransform;
+            panelRect.anchorMin = new Vector2(0, 1);
+            panelRect.anchorMax = new Vector2(0, 1);
+            panelRect.pivot = new Vector2(0, 1);
+            panelRect.anchoredPosition = new Vector2(18, -18);
+            panelRect.sizeDelta = new Vector2(190, 74);
+
+            _statusText = CreateText(panelObject.transform, "炉管王 · 游戏内", 12, new Vector2(12, -10), new Vector2(166, 20));
+            _disconnectButton = CreateButton(panelObject.transform, "一键拔线", new Vector2(12, -36), new Vector2(166, 28));
+            _disconnectButton.onClick.AddListener(() => StartCoroutine(DisconnectFromHud()));
+        }
+
+        private static Text CreateText(Transform parent, string value, int size, Vector2 position, Vector2 dimensions)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            var text = go.AddComponent<Text>();
+            text.text = value;
+            text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            text.fontSize = size;
+            text.color = Color.white;
+            text.alignment = TextAnchor.MiddleLeft;
+            var rect = text.rectTransform;
+            rect.anchorMin = new Vector2(0, 1); rect.anchorMax = new Vector2(0, 1); rect.pivot = new Vector2(0, 1);
+            rect.anchoredPosition = position; rect.sizeDelta = dimensions;
+            return text;
+        }
+
+        private static Button CreateButton(Transform parent, string label, Vector2 position, Vector2 dimensions)
+        {
+            var go = new GameObject("DisconnectButton");
+            go.transform.SetParent(parent, false);
+            var image = go.AddComponent<Image>();
+            image.color = new Color(0.15f, 0.42f, 0.72f, 1f);
+            var button = go.AddComponent<Button>();
+            button.targetGraphic = image;
+            var rect = image.rectTransform;
+            rect.anchorMin = new Vector2(0, 1); rect.anchorMax = new Vector2(0, 1); rect.pivot = new Vector2(0, 1);
+            rect.anchoredPosition = position; rect.sizeDelta = dimensions;
+            CreateText(go.transform, label, 12, new Vector2(8, -3), new Vector2(dimensions.x - 16, dimensions.y - 6)).alignment = TextAnchor.MiddleCenter;
+            return button;
+        }
+
+        private System.Collections.IEnumerator DisconnectFromHud()
+        {
+            if (_disconnectButton != null) _disconnectButton.interactable = false;
+            if (_statusText != null) _statusText.text = "正在拔线…";
+            yield return null;
+            string result = Disconnect();
+            if (_statusText != null) _statusText.text = result.StartsWith("disconnected ", StringComparison.Ordinal) ? "已拔线" : "拔线失败";
+            if (_disconnectButton != null) _disconnectButton.interactable = true;
         }
 
         private void Receive(IAsyncResult result)
