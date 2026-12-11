@@ -235,24 +235,53 @@ namespace LuguanWang.BepInEx
 
         private string Disconnect()
         {
+            Process process = Process.GetCurrentProcess();
+            IPEndPoint endpoint = FindGameServer(process);
+            if (endpoint == null) return "error game_server_not_found";
             TcpRowOwnerModule row = GetRows()
-                .Where(x => x.ProcessId == (uint)Process.GetCurrentProcess().Id
-                    && x.State == TcpStateEstablished && IsPublic(x.RemoteIp))
-                .OrderByDescending(x => x.RemotePortNumber == 1119)
-                .ThenByDescending(x => x.CreatedUtc)
+                .Where(x => x.ProcessId == (uint)process.Id && x.State == TcpStateEstablished
+                    && x.RemoteIp.Equals(endpoint.Address) && x.RemotePortNumber == endpoint.Port)
+                .OrderByDescending(x => x.CreatedUtc)
                 .FirstOrDefault();
-            if (row.ProcessId == 0) return "error no_game_connection";
+            if (row.ProcessId == 0) return "error no_matching_game_connection";
             int code = Delete(row);
             return code == 0 ? "disconnected " + row.RemoteAddressText + ":" + row.RemotePortNumber
                 : code == 5 ? "error admin_required" : "error tcp_" + code;
         }
 
-        private static bool IsPublic(IPAddress ip)
+        private static IPEndPoint FindGameServer(Process process)
         {
-            byte[] b = ip.GetAddressBytes();
-            return b.Length == 4 && b[0] != 0 && b[0] != 10 && b[0] != 127 && b[0] != 169
-                && !(b[0] == 172 && b[1] >= 16 && b[1] <= 31)
-                && !(b[0] == 192 && b[1] == 168) && b[0] < 224;
+            string directory;
+            try { directory = System.IO.Path.GetDirectoryName(process.MainModule.FileName); }
+            catch { return null; }
+            string logs = System.IO.Path.Combine(directory, "Logs");
+            if (!System.IO.Directory.Exists(logs)) return null;
+            try
+            {
+                foreach (string session in System.IO.Directory.GetDirectories(logs, "Hearthstone_*")
+                    .OrderByDescending(path => System.IO.Directory.GetLastWriteTimeUtc(path)).Take(3))
+                {
+                    foreach (string file in new[] { "GameNetLogger.log", "Hearthstone.log" })
+                    {
+                        string path = System.IO.Path.Combine(session, file);
+                        if (!System.IO.File.Exists(path)) continue;
+                        string[] lines = System.IO.File.ReadAllLines(path);
+                        for (int i = lines.Length - 1; i >= 0; i--)
+                        {
+                            if (!lines[i].Contains("Network.GotoGameServe()") || !lines[i].Contains("address=")) continue;
+                            int start = lines[i].IndexOf("address=", StringComparison.Ordinal) + 8;
+                            string value = lines[i].Substring(start).Trim().Split(' ', '\t')[0].TrimEnd(',');
+                            int colon = value.LastIndexOf(':');
+                            IPAddress address; ushort port;
+                            if (colon > 0 && IPAddress.TryParse(value.Substring(0, colon), out address)
+                                && ushort.TryParse(value.Substring(colon + 1), out port))
+                                return new IPEndPoint(address, port);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
         }
 
         private static int Delete(TcpRowOwnerModule row)

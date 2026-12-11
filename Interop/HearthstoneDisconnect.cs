@@ -42,21 +42,25 @@ namespace LuguanWang.Interop
                 if (processes.Count == 0)
                     return Result.Fail("未找到正在运行的炉石进程");
 
+                IPEndPoint gameServer = FindGameServer(processes);
+                if (gameServer == null)
+                    return Result.Fail("未能从 GameNetLogger.log 确认本局游戏服务器；为避免断开战网登录连接，已取消拔线");
+
                 var pids = new HashSet<uint>(processes.Select(p => (uint)p.Id));
-                // A local proxy socket can be newer than the game socket. Dropping it reports
-                // success but does not disconnect the match, and may break the next reconnect.
-                // Keep the operation to one public server connection (game traffic uses 1119).
+                // Match the active TCP socket to Hearthstone's own GotoGameServe endpoint.
+                // Port 1119 belongs to Battle.net/session traffic on some clients; deleting it
+                // can strand the client after a second reconnect attempt.
                 var candidates = GetRows()
                     .Where(row => pids.Contains(row.ProcessId)
                         && row.State == TcpStateEstablished
-                        && IsRemoteServer(row))
-                    .OrderByDescending(row => row.RemotePortNumber == 1119)
-                    .ThenByDescending(row => row.CreatedUtc)
+                        && row.RemoteIp.Equals(gameServer.Address)
+                        && row.RemotePortNumber == gameServer.Port)
+                    .OrderByDescending(row => row.CreatedUtc)
                     .ToList();
                 var row = candidates.FirstOrDefault();
 
                 if (row.ProcessId == 0)
-                    return Result.Fail("未找到炉石的远程服务器连接；本机代理连接不会作为拔线目标");
+                    return Result.Fail($"炉石日志中的本局服务器 {gameServer.Address}:{gameServer.Port} 没有对应的炉石 TCP 连接；未断开其他连接");
 
                 int code = Delete(row);
                 if (code == 0)
@@ -72,17 +76,41 @@ namespace LuguanWang.Interop
             }
         }
 
-        private static bool IsRemoteServer(TcpRowOwnerModule row)
+        private static IPEndPoint FindGameServer(IEnumerable<Process> processes)
         {
-            var ip = row.RemoteIp;
-            if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any)
-                || ip.Equals(IPAddress.Broadcast)) return false;
-            byte[] bytes = ip.GetAddressBytes();
-            return bytes.Length == 4 && bytes[0] != 0 && bytes[0] != 10
-                && bytes[0] != 127 && bytes[0] != 169
-                && !(bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
-                && !(bytes[0] == 192 && bytes[1] == 168)
-                && !(bytes[0] >= 224);
+            foreach (Process process in processes)
+            {
+                string directory;
+                try { directory = System.IO.Path.GetDirectoryName(process.MainModule.FileName); }
+                catch { continue; }
+                string logs = System.IO.Path.Combine(directory, "Logs");
+                if (!System.IO.Directory.Exists(logs)) continue;
+                try
+                {
+                    foreach (string session in System.IO.Directory.GetDirectories(logs, "Hearthstone_*")
+                        .OrderByDescending(path => System.IO.Directory.GetLastWriteTimeUtc(path)).Take(3))
+                    {
+                        foreach (string file in new[] { "GameNetLogger.log", "Hearthstone.log" })
+                        {
+                            string path = System.IO.Path.Combine(session, file);
+                            if (!System.IO.File.Exists(path)) continue;
+                            string[] lines = System.IO.File.ReadAllLines(path);
+                            for (int i = lines.Length - 1; i >= 0; i--)
+                            {
+                                if (!lines[i].Contains("Network.GotoGameServe()") || !lines[i].Contains("address=")) continue;
+                                int start = lines[i].IndexOf("address=", StringComparison.Ordinal) + 8;
+                                string endpoint = lines[i].Substring(start).Trim().Split(' ', '\t')[0].TrimEnd(',');
+                                int colon = endpoint.LastIndexOf(':');
+                                if (colon <= 0 || !IPAddress.TryParse(endpoint.Substring(0, colon), out IPAddress address)
+                                    || !ushort.TryParse(endpoint.Substring(colon + 1), out ushort port)) continue;
+                                return new IPEndPoint(address, port);
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            return null;
         }
 
         private static int Delete(TcpRowOwnerModule row)
