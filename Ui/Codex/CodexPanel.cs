@@ -93,6 +93,7 @@ namespace LuguanWang.Ui.Codex
         private readonly ScrollViewer _scroll;
         private readonly WrapPanel _tabRow;
         private readonly WrapPanel _kindRow;
+        private readonly WrapPanel _timewarpRow;
         private readonly WrapPanel _turnRow;
         private readonly WrapPanel _modeRow;
         private readonly WrapPanel _keywordRow;
@@ -122,7 +123,7 @@ namespace LuguanWang.Ui.Codex
         private CancellationTokenSource _ghostCancel;
         private int _detailId;
 
-        private readonly Grid _kindBox, _turnBox, _modeBox, _keywordBox, _tribeBox;
+        private readonly Grid _kindBox, _timewarpBox, _turnBox, _modeBox, _keywordBox, _tribeBox;
         private StackPanel _filterTabRow;      // the 关键词/种族/回合 tab strip
         private string _activeFilter;          // which of the three is open
         private int _turnCount, _keywordCount, _tribeCount;
@@ -147,6 +148,7 @@ namespace LuguanWang.Ui.Codex
         private int _pumpKey = int.MinValue;
         private string _tab = "minion";
         private string _kind;
+        private string _timewarpKind;
         private int? _turn;
         private string _mode;
         private string _keyword;
@@ -221,6 +223,8 @@ namespace LuguanWang.Ui.Codex
             // chips, and a caption is the one thing that stops four rows beginning with 全部 from
             // reading as four versions of the same question.
             _kindBox = FilterRow("等级", _kindRow, out _kindCaption, showCaption: false);
+            _timewarpRow = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _timewarpBox = FilterRow("时空", _timewarpRow, out _, showCaption: false);
             _turnBox = FilterRow("回合", _turnRow, out _turnCaption, showCaption: false);
             _modeBox = FilterRow("模式", _modeRow, out _);
             _keywordBox = FilterRow("关键词", _keywordRow, out _, showCaption: false);
@@ -1369,6 +1373,8 @@ namespace LuguanWang.Ui.Codex
                 _kindBox.Margin = new Thickness(0, 4, 0, 0);
                 stack.Children.Add(_kindBox);
             }
+            _timewarpBox.Margin = new Thickness(0, rowGap, 0, 0);
+            stack.Children.Add(_timewarpBox);
             _filterTabRow.Margin = new Thickness(0, rowGap, 0, 0);
             var filterDetails = new StackPanel();
             filterDetails.Children.Add(_filterTabRow);
@@ -1527,6 +1533,22 @@ namespace LuguanWang.Ui.Codex
                     _turnRow.Children.Add(Chip(turn.Value, _turn?.ToString() == key, () => ShowTurn(key),
                         compact: true, tip: "第 " + key + " 回合能出现的黑暗之赐"));
                 }
+            }
+
+            _timewarpRow.Children.Clear();
+            _timewarpBox.Visibility = _tab == "timewarp" ? Visibility.Visible : Visibility.Collapsed;
+            if (_tab == "timewarp")
+            {
+                if (_timewarpKind != null && _timewarpKind != "small" && _timewarpKind != "large")
+                    _timewarpKind = null;
+                _timewarpRow.Children.Add(Chip("全部", _timewarpKind == null,
+                    () => ShowTimewarpKind(null), compact: true));
+                _timewarpRow.Children.Add(Chip("小时空 · 3级", _timewarpKind == "small",
+                    () => ShowTimewarpKind("small"), compact: true,
+                    tip: "小型时空扭曲卡牌（3级）"));
+                _timewarpRow.Children.Add(Chip("大时空 · 5级", _timewarpKind == "large",
+                    () => ShowTimewarpKind("large"), compact: true,
+                    tip: "大型时空扭曲卡牌（5级）"));
             }
 
             _kindCaption.Text = KindCaption();
@@ -2186,6 +2208,14 @@ namespace LuguanWang.Ui.Codex
         /// and no window at all (a record older than the field) never matches a turn.</summary>
         private bool MatchTurn(Card card) => _turn is not int turn || card.OfferedOn(turn);
 
+        private bool MatchTimewarpKind(Card card)
+        {
+            if (_tab != "timewarp" || _timewarpKind == null) return true;
+            // The card snapshot encodes the small/large pools by tavern tier: minor timewarps
+            // are tier 3 and major timewarps are tier 5. Apply this to both minions and spells.
+            return _timewarpKind == "small" ? card.Tier == 3 : card.Tier == 5;
+        }
+
         private bool MatchKind(Card card)
         {
             if (_kind == null) return true;
@@ -2227,6 +2257,7 @@ namespace LuguanWang.Ui.Codex
             if (key == null || _tab == key) return;
             _tab = key;
             _kind = null;      // a tier, a size and a type all mean different things per set
+            _timewarpKind = null;
             _turn = null;      // and only the Dark Gift wall has turns at all
             _keyword = null;
             _tribe = null;
@@ -2236,6 +2267,15 @@ namespace LuguanWang.Ui.Codex
             CloseDetail();     // its card may not be in the drawer that is opening
             // The mode survives a set change: which queue you are in is a fact about the player,
             // not about the drawer you just opened.
+            RefreshChips();
+            Rebuild();
+            _scroll.ScrollToTop();
+        }
+
+        private void ShowTimewarpKind(string kind)
+        {
+            if (_timewarpKind == kind) return;
+            _timewarpKind = kind;
             RefreshChips();
             Rebuild();
             _scroll.ScrollToTop();
@@ -2805,6 +2845,7 @@ namespace LuguanWang.Ui.Codex
                 .Where(MatchLobby)
                 .Where(MatchMode)
                 .Where(MatchKind)
+                .Where(MatchTimewarpKind)
                 .Where(MatchTurn)
                 .Where(MatchKeyword)
                 .Where(MatchesTribe)
