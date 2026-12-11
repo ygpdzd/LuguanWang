@@ -163,6 +163,12 @@ namespace LuguanWang.Game
             return Encoding.UTF8.GetString(reply.Buffer);
         }
 
+        internal static async Task PushInternalHudAsync(string payload)
+        {
+            try { await InternalAsync("hud state " + payload).ConfigureAwait(false); }
+            catch { }
+        }
+
         internal static async Task<string> LeaveAsync()
         {
             using var udp = new UdpClient();

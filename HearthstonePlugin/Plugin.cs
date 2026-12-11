@@ -27,6 +27,7 @@ namespace LuguanWang.BepInEx
         private UdpClient _socket;
         private Canvas _canvas;
         private Text _statusText;
+        private Text _stateText;
         private Button _disconnectButton;
 
         private sealed class Request
@@ -76,10 +77,11 @@ namespace LuguanWang.BepInEx
             panelRect.anchorMax = new Vector2(0, 1);
             panelRect.pivot = new Vector2(0, 1);
             panelRect.anchoredPosition = new Vector2(18, -18);
-            panelRect.sizeDelta = new Vector2(190, 74);
+            panelRect.sizeDelta = new Vector2(210, 118);
 
             _statusText = CreateText(panelObject.transform, "炉管王 · 游戏内", 12, new Vector2(12, -10), new Vector2(166, 20));
-            _disconnectButton = CreateButton(panelObject.transform, "一键拔线", new Vector2(12, -36), new Vector2(166, 28));
+            _stateText = CreateText(panelObject.transform, "等待对局状态…", 11, new Vector2(12, -31), new Vector2(186, 42));
+            _disconnectButton = CreateButton(panelObject.transform, "一键拔线", new Vector2(12, -78), new Vector2(186, 28));
             _disconnectButton.onClick.AddListener(() => StartCoroutine(DisconnectFromHud()));
         }
 
@@ -169,8 +171,34 @@ namespace LuguanWang.BepInEx
                     SetHud(_canvas == null || !_canvas.enabled); return "hud=" + (_canvas != null && _canvas.enabled ? "1" : "0");
                 case "disconnect":
                     return Disconnect();
-                default: return "error bad_request";
+                default:
+                    if (command.StartsWith("hud state ", StringComparison.OrdinalIgnoreCase))
+                    {
+                        SetState(command.Substring(10));
+                        return "state=1";
+                    }
+                    return "error bad_request";
             }
+        }
+
+        private void SetState(string value)
+        {
+            if (_stateText == null) return;
+            var fields = value.Split(';');
+            string turn = Field(fields, "turn", "-");
+            string tier = Field(fields, "tier", "-");
+            string spell = Field(fields, "spell", "0/0");
+            string gem = Field(fields, "gem", "0/0");
+            string elemental = Field(fields, "elemental", "0/0");
+            string combat = Field(fields, "combat", "0") == "1" ? "战斗" : "酒馆";
+            _stateText.text = combat + "  回合 " + turn + "\n等级 " + tier + "   法强 " + spell + "\n宝石 " + gem + "   元素 " + elemental;
+        }
+
+        private static string Field(string[] fields, string key, string fallback)
+        {
+            foreach (string field in fields)
+                if (field.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return field.Substring(key.Length + 1);
+            return fallback;
         }
 
         private void SetHud(bool enabled)

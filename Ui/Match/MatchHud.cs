@@ -374,6 +374,7 @@ namespace LuguanWang.Ui.Match
         private double _rectX, _rectY, _rectW, _rectH;   // the game rect, remembered for the codex pin
         private bool _rectValid;
         private int _disconnecting;
+        private DateTime _nextNativeHudPush = DateTime.MinValue;
         private const int DisconnectDelaySeconds = 1;
 
         /// <summary>True while a synthetic match drives the codex (--fake-match): the live
@@ -624,6 +625,7 @@ namespace LuguanWang.Ui.Match
         private void Update(MatchState state)
         {
             _panel.FeedMatch(state);
+            PushNativeHud(state);
             if (state is { Live: true, Combat: true } && _currentMatch is { Live: true, Combat: false })
             {
                 _selectedWarbandPlayerId = 0;
@@ -643,6 +645,19 @@ namespace LuguanWang.Ui.Match
             RebuildScore(state);
             RebuildStats(state);
             RebuildEffects(state);
+        }
+
+        private void PushNativeHud(MatchState state)
+        {
+            if (DateTime.UtcNow < _nextNativeHudPush) return;
+            _nextNativeHudPush = DateTime.UtcNow.AddMilliseconds(500);
+            string payload = state is { Live: true }
+                ? "turn=" + state.Turn + ";tier=" + state.Tier + ";combat=" + (state.Combat ? 1 : 0)
+                    + ";spell=" + state.SpellAttack + "/" + state.SpellHealth
+                    + ";gem=" + state.GemAttack + "/" + state.GemHealth
+                    + ";elemental=" + state.ElementalAttack + "/" + state.ElementalHealth
+                : "turn=-;tier=-;combat=0;spell=0/0;gem=0/0;elemental=0/0";
+            _ = ReplayWatcher.PushInternalHudAsync(payload);
         }
 
         /// <summary>The lobby strip: one vertical column down the board's left blank area, each
