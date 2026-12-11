@@ -33,5 +33,9 @@
       <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.InputModule">
+      <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\UnityEngine.InputModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 </Project>

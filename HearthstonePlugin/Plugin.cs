@@ -10,6 +10,7 @@ using System.Text;
 using BepInEx;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 namespace LuguanWang.BepInEx
 {
@@ -58,6 +59,13 @@ namespace LuguanWang.BepInEx
             _canvas.sortingOrder = 32000;
             root.AddComponent<CanvasScaler>();
             root.AddComponent<GraphicRaycaster>();
+            if (FindObjectOfType<EventSystem>() == null)
+            {
+                var events = new GameObject("LuguanWang.EventSystem");
+                DontDestroyOnLoad(events);
+                events.AddComponent<EventSystem>();
+                events.AddComponent<StandaloneInputModule>();
+            }
 
             var panelObject = new GameObject("DisconnectPanel");
             panelObject.transform.SetParent(_canvas.transform, false);
@@ -152,11 +160,22 @@ namespace LuguanWang.BepInEx
             {
                 case "ping": return "pong plugin=1";
                 case "status":
-                    return "ok;pid=" + Process.GetCurrentProcess().Id;
+                    return "ok;pid=" + Process.GetCurrentProcess().Id + ";hud=" + (_canvas != null && _canvas.enabled ? "1" : "0");
+                case "hud show":
+                    SetHud(true); return "hud=1";
+                case "hud hide":
+                    SetHud(false); return "hud=0";
+                case "hud toggle":
+                    SetHud(_canvas == null || !_canvas.enabled); return "hud=" + (_canvas != null && _canvas.enabled ? "1" : "0");
                 case "disconnect":
                     return Disconnect();
                 default: return "error bad_request";
             }
+        }
+
+        private void SetHud(bool enabled)
+        {
+            if (_canvas != null) _canvas.enabled = enabled;
         }
 
         private string Disconnect()
