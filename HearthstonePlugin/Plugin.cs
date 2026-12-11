@@ -130,7 +130,11 @@ namespace LuguanWang.BepInEx
                 if (!System.IO.File.Exists(path)) return null;
                 byte[] bytes = System.IO.File.ReadAllBytes(path);
                 var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (!texture.LoadImage(bytes)) return null;
+                var loader = typeof(Texture2D).Assembly.GetType("UnityEngine.ImageConversion")
+                    ?.GetMethod("LoadImage", new[] { typeof(Texture2D), typeof(byte[]), typeof(bool) });
+                if (loader == null) return null;
+                object loaded = loader.Invoke(null, new object[] { texture, bytes, false });
+                if (loaded is bool ok && !ok) return null;
                 texture.name = "LuguanWang." + name;
                 return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
                     new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect,
