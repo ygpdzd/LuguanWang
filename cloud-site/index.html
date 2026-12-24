@@ -45,14 +45,24 @@
   </div>
   <section class="tour" aria-label="体验功能">
     <div class="tourMenu">
-      <button aria-pressed="true" data-demo="cards"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg><b>酒馆图鉴</b><span>按种族、星级查牌，点开查看关联随从和召唤物，收藏常用卡。</span></button>
+      <button aria-pressed="true" data-demo="cards"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg><b>酒馆图鉴</b><span>查看黑暗之赐的适用回合与随从，区分大小时空酒馆和饰品。</span></button>
       <button aria-pressed="false" data-demo="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10h5v10m0 0V4h6v16m0 0V8h5v12M2 20h20"/></svg><b>社区数据</b><span>分单打和双打，对比英雄、种族和阵容胜率，查看热门随从的选取率。</span></button>
-      <button aria-pressed="false" data-demo="replay"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6m2-2 6 4-6 4Z"/></svg><b>战绩复盘</b><span>登录后查看已同步的对局，逐回合对照双方阵容、伤害与触发事件。</span></button>
+      <button aria-pressed="false" data-demo="replay"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6m2-2 6 4-6 4Z"/></svg><b>战绩复盘</b><span>逐回合看买卖、出牌、施法目标和触发顺序，对照双方阵容与伤害。</span></button>
     </div>
     <div class="demo">
       <div class="demoTop"><div id="demoChoices"></div><a id="demoLink" href="#library">打开图鉴 ›</a></div>
       <div id="demoBody" aria-live="polite"></div>
     </div>
+  </section>
+  <section class="screens">
+    <h2>桌面端实机截图 <small>开发版 · 点击放大</small></h2>
+    <div id="shots">
+      <button><img loading="lazy" src="shots/overlay.webp" alt="战绩、预测与上次交战阵容">对局悬浮窗</button>
+      <button><img loading="lazy" src="shots/recruit.webp" alt="购买、打出和施法记录">准备阶段</button>
+      <button><img loading="lazy" src="shots/chain.webp" alt="法术目标与连锁增益">效果追溯</button>
+      <button><img loading="lazy" src="shots/combat.webp" alt="攻击、死亡与召唤时间轴">战斗时间轴</button>
+    </div>
+    <dialog id="zoom" aria-label="实机截图"><div><button aria-label="上一张">‹</button><b></b><button aria-label="下一张">›</button><button aria-label="关闭">×</button></div><img alt=""></dialog>
   </section>
   <details class="setup"><summary>如何使用桌面悬浮图鉴？</summary>
     <ol><li>解压下载的 ZIP，双击 <b>LuguanWang.exe</b>，无需另装 .NET。</li>

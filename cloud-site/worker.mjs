@@ -1,3 +1,5 @@
+import {joinWatch} from "./watch.mjs";
+export {WatchRoom} from "./watch.mjs";
 const SUPABASE_URL="https://ewisgoljkhesdianufvl.supabase.co";const SUPABASE_KEY="sb_publishable_vkezi1jrUOqXUZUeuunThg_vDLXVkfk";
 // Only the two anonymous aggregates are exposed. Never forward browser headers or parameters.
 const queries = new Map([
@@ -6,6 +8,7 @@ const queries = new Map([
 ]);
 export default {
   async fetch(request, env) {
+    if(new URL(request.url).pathname==="/api/watch")return joinWatch(request,env);
     const path = queries.get(new URL(request.url).pathname);
     if (!path) return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, {status:405});

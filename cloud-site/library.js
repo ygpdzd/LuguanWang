@@ -86,18 +86,16 @@ $("browse").onclick=()=>{
 };
 // Homepage previews share the library dialog and the public ranking request.
 {
-  const groups={
-    Beast:["BG_CFM_315","BG26_800","BG37_322","BGS_078"],
-    Mech:["BG29_611","BG26_146","BG26_147","BGS_071"],
-    Dragon:["BG28_590","BG24_500","BG33_924","BGS_041"]
-  };
+  const groups=["darkgift","timewarped","trinket"];
+  const beast=["BG_CFM_315","BG26_800","BG37_322","BGS_078"];
+  const mech=["BG29_611","BG26_146","BG26_147","BGS_071"];
   const rounds=[
-    [-5,groups.Mech.slice(0,3),groups.Beast.slice(0,3),"对手的机械占住了场面"],
-    [0,groups.Dragon,[...groups.Beast],"加入巨大的金刚鹦鹉，双方同归于尽"],
-    [9,groups.Mech,["BGS_078","BG26_800","BG37_322","BGS_018"],"金刚鹦鹉触发巨狼戈德林的亡语，强化野兽"]
+    [-5,mech.slice(0,3),beast.slice(0,3),[["购买","BG37_322"],["打出","BG37_322"]]],
+    [0,["BG28_590","BG24_500","BG33_924","BGS_041"],beast,[["购买","BGS_078"],["打出","BGS_078"]]],
+    [9,mech,["BGS_078","BG26_800","BG37_322","BGS_018"],[["出售","BG_CFM_315"],["购买","BGS_018"],["打出","BGS_018"],["战斗触发","BGS_078","BGS_018"]]]
   ];
   const demos={
-    cards:[Object.keys(groups).map(tribe),"#library","打开图鉴"],
+    cards:[["黑暗之赐","时空酒馆","饰品"],"#library","打开图鉴"],
     stats:[["单打","双打"],"#community","完整排行"],
     replay:[["第 8 回合","第 9 回合","第 10 回合"],"#history","我的战绩"]
   };
@@ -107,24 +105,35 @@ $("browse").onclick=()=>{
   namesById.set("BG26_147","手风琴机器人");
   const card=(id,full)=>'<button data-open="'+esc(id)+'" aria-label="查看'+esc(namesById.get(id)||"卡牌")+'">'+
     (full?'<img loading="lazy" src="prints/'+artIndex[id]+'.webp" alt="">':portrait(id))+'</button>';
+  const moveCard=id=>'<button data-open="'+id+'">'+portrait(id)+esc(namesById.get(id))+'</button>';
   let revision=0;
   async function preview(key,i){
     const token=++revision;
     [...choices.children].forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
     link.onclick=null;
     if(key==="cards"){
-      const kind=Object.keys(groups)[i];
-      body.innerHTML='<div class="sampleCards">'+groups[kind].map(id=>card(id,true)).join("")+'</div><small>点击卡牌查看效果和关联卡</small>';
+      const kind=groups[i];
+      body.textContent="正在加载卡牌…";
       link.onclick=()=>{
         libraryOrigin="#start";lookup.value=$("playMode").value="";
-        chooseShelf("minions");race.value=kind;
+        chooseShelf(kind);
       };
+      try{
+        if(!window.demoPrints)await getBook();
+        if(token!==revision)return;
+        const ids=[[132443,133474,132790,133860],[126343,126239,135962,127128],[131140,121132,112400,112001]][i];
+        const list=(window.demoPrints||book).filter(c=>c.group===kind);
+        const cards=ids.map(n=>list.find(c=>c.n===n)).filter(Boolean);
+        for(const c of list)if(cards.length<4&&!cards.includes(c))cards.push(c);
+        body.innerHTML='<div class="sampleCards">'+cards.map(c=>'<button data-open="'+esc(c.id)+'">'+face(c)+'</button>').join("")+'</div><small>'+
+          ["左圈为起始回合 · 中间为适用随从 · 右圈为截止回合","点击查看时空随从与关联效果","点击查看饰品费用与效果"][i]+'</small>';
+      }catch{if(token===revision)body.textContent="卡牌加载失败，点击分类重试"}
     }else if(key==="replay"){
       const [damage,enemy,own,note]=rounds[i];
       const line=(side,ids)=>'<div class="sampleBoard">'+side+'<div>'+ids.map(id=>card(id,false)).join("")+'</div></div>';
       body.innerHTML='<div class="sampleResult"><small>示例对局</small><b class="'+tone(damage)+'">'+
         (damage>0?"胜利 · 造成 "+damage+" 点伤害":damage<0?"失败 · 受到 "+(-damage)+" 点伤害":"平局 · 无伤害")+'</b></div>'+
-        line("对手",enemy)+line("我方",own)+'<small>'+note+'</small>';
+        line("对手",enemy)+line("我方",own)+'<div class="moves">'+note.map(([action,id,target])=>'<div><small>'+action+'</small>'+moveCard(id)+(target?' → '+moveCard(target):'')+'</div>').join("")+'</div>';
     }else{
       body.textContent="正在读取英雄排行…";
       if(!rankings&&!window.communityStart)window.startCommunity?.();
@@ -163,6 +172,20 @@ $("browse").onclick=()=>{
     preview(key,key==="replay"?2:0);
   };
   menu[0].click();
+  const shots=[...$("shots").querySelectorAll("img")],zoom=$("zoom");
+  let slide=0;
+  function showShot(index){
+    slide=(index+shots.length)%shots.length;
+    const img=shots[slide];
+    zoom.querySelector("img").src=img.src;
+    zoom.querySelector("b").textContent=img.alt;
+    if(!zoom.open)zoom.showModal();
+  }
+  shots.forEach((img,i)=>img.parentElement.onclick=()=>showShot(i));
+  const [prev,next,close]=zoom.querySelectorAll("button");
+  prev.onclick=()=>showShot(slide-1);next.onclick=()=>showShot(slide+1);close.onclick=()=>zoom.close();
+  zoom.onclick=e=>{if(e.target===zoom)zoom.close()};
+  zoom.onkeydown=e=>{if(e.key==="ArrowLeft")prev.click();if(e.key==="ArrowRight")next.click()};
 }
 $("allHeroes").onclick=()=>{lookup.value="";chooseShelf("heroes");$("browse").click()};
 for(const b of document.querySelectorAll("[data-shelf]"))b.onclick=()=>{lookup.value="";chooseShelf(b.dataset.shelf)};

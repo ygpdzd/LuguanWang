@@ -174,7 +174,7 @@ function renderRounds(g){
   nav.scrollTop=nav.scrollHeight;
   nav.scrollLeft=nav.scrollWidth;
 }
-const actions={played:"打出",bought:"购买",cast:"施法",autoCast:"自动施法",sold:"出售",trigger:"触发",resolution:"结算",change:"属性变化",attack:"攻击",death:"阵亡",summon:"召唤",target:"选择目标",triple:"三连",gild:"变金",golden:"金色"};
+const actions={aura:"光环",gain:"获得",shopBuff:"酒馆增益",played:"打出",bought:"购买",cast:"施法",autoCast:"自动施法",sold:"出售",trigger:"触发",resolution:"结算",change:"属性变化",attack:"攻击",death:"阵亡",summon:"召唤",target:"选择目标",triple:"三连",gild:"变金",golden:"金色"};
 function timeline(t,fight,seat){
   $("prep").className=fight?"ghost":"active";$("fight").className=fight?"active":"ghost";
   const steps=t.Steps?.length?t.Steps:["Played","Sold","Cast","Golden"].flatMap(k=>(t[k]||[]).map(c=>({...c,Action:k.toLowerCase()})));
@@ -186,12 +186,17 @@ function timeline(t,fight,seat){
     if(groups.at(-1)?.key===key)groups.at(-1).items.push(s);
     else groups.push({key,items:[s]});
   }
-  $("timeline").innerHTML=groups.map(({items})=>{
+  const cardLink=id=>'<button data-open="'+esc(id)+'">'+portrait(id)+esc(title(id))+'</button>';
+  const moves=steps.filter(s=>!fight&&s.Phase!=="combat"&&["played","cast","autoCast","sold","bought","triple"].includes(s.Action)&&s.CardId);
+  const strip=moves.length?'<div class="moveStrip">'+moves.map(s=>'<div><small>'+actions[s.Action]+'</small>'+cardLink(s.CardId)+
+    (s.TargetCardId?' → '+cardLink(s.TargetCardId):'')+'</div>').join("")+'</div>':"";
+  $("timeline").innerHTML=strip+groups.map(({items})=>{
     const s=items[0],target=s.TargetCardId?" → "+title(s.TargetCardId):"";
     const actor=(t.Opening||[]).find(p=>p.PlayerId===s.PlayerId && s.PlayerId);
     const who=s.PlayerId===seat&&seat?"我方":actor?.Teammate?"队友":actor?.Local?"我方":actor?"敌方":s.PlayerId?"其他玩家":"";
     const color=(Object.keys(actions).indexOf(s.Action)*47+36)%360;
     return '<details style="--h:'+color+'"><summary><time>'+esc(s.At?.slice(0,8))+'</time><b>'+esc(actions[s.Action]||"效果")+'</b> '+esc(title(s.CardId)+target)+(items.length>1?" ×"+items.length:"")+'</summary>'+
+      (s.CardId?cardLink(s.CardId):"")+(s.TargetCardId?" → "+cardLink(s.TargetCardId):"")+
       items.map(x=>'<small>'+esc([x.At,who,x.EffectCardId&&title(x.EffectCardId),x.Cost?x.Cost+" 金币":"",x.OldValue!=null?(({ATK:"攻击",HEALTH:"生命",DAMAGE:"伤害"})[x.Tag]||"数值")+" "+x.OldValue+" → "+x.NewValue:""].filter(Boolean).join(" · ")||"无更多记录")+'</small>').join("")+'</details>';
   }).join("")||'<small>此阶段没有记录</small>';
 }

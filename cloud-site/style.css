@@ -218,7 +218,28 @@ body:has(dialog[open]){overflow:hidden}
 #demoBody{text-align:center;display:flex;flex-direction:column;justify-content:center;min-height:240px;gap:9px;padding-top:12px}
 .sampleCards{display:grid;grid-template-columns:repeat(4,1fr)}
 .sampleCards button,.sampleBoard button,.sampleRank{padding:0;background:none;min-width:0}
-.sampleCards img{display:block;width:100%;height:auto;border-radius:0}
+.sampleCards .face img{height:100%}
+.moveStrip{display:flex;overflow-x:auto;gap:8px;padding:5px 0 12px;max-width:100%}
+.moveStrip>div{background:#212733;border-radius:10px;padding:8px;white-space:nowrap}
+.moveStrip small{color:var(--gold)}
+#timeline button{display:inline-flex;align-items:center;gap:6px;background:transparent;padding:5px 3px}
+#timeline img{width:32px;height:32px;object-fit:cover;border-radius:50%}
+#timeline button:hover{color:var(--gold)}
+#round{min-width:0}
+.moves{width:min(100%,410px);margin:auto;text-align:left}
+.moves>div,.moves button,#zoom>div{display:flex;align-items:center;gap:6px}
+.moves small{width:54px;flex:none;color:var(--gold)}
+.moves button{padding:4px;background:none;font-size:12px;text-align:left}
+.moves img{width:26px;height:26px;object-fit:cover;border-radius:50%}
+.screens{margin:32px 0 14px}.screens h2{margin-bottom:16px;font-size:19px}.screens small{margin-left:10px;font-weight:400}
+#shots{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+#shots button{padding:0 0 12px;overflow:hidden;background:#1c2029;border-radius:14px;color:#e7d6b8}
+#shots img{width:100%;aspect-ratio:1.4;height:auto;object-fit:cover;object-position:top;display:block;margin-bottom:12px;border-radius:0}
+#shots button:first-child img{object-fit:contain;background:#343942}
+#zoom{padding:6px;background:#171c25;border:0;border-radius:12px;color:white;max-width:96vw}
+#zoom::backdrop{background:#060911de}#zoom>div{justify-content:center;margin-bottom:6px}
+#zoom img{display:block;width:auto;height:auto;max-width:90vw;max-height:80dvh;border-radius:0}
+@media(max-width:800px){#shots{grid-template-columns:1fr 1fr}.moves button{flex-wrap:wrap}}
 .sampleCards button:hover,.sampleBoard button:hover{transform:translateY(-5px)}
 .sampleRank{display:grid;grid-template-columns:38px 1.3fr 50px 2fr 60px;align-items:center;gap:10px;text-align:left}
 .sampleRank:hover{background:#ffffff0c}

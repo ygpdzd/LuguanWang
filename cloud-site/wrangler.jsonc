@@ -3,5 +3,7 @@
   "compatibility_date": "2026-01-01",
   "main": "worker.mjs",
   "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "WATCH", "class_name": "WatchRoom" }] },
+  "migrations": [{ "tag": "watch-v1", "new_sqlite_classes": ["WatchRoom"] }],
   "assets": { "binding": "ASSETS", "directory": "./dist" }
 }
