@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://ewisgoljkhesdianufvl.supabase.co">
+<title>炉管王 · 云端战绩</title>
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+<main class="shell">
+<header>
+<div>
+<b>炉管王</b>
+<span>云端战绩</span>
+</div>
+<button id="logout" hidden>退出</button>
+</header>
+<div id="welcome">
+<section id="auth" class="card">
+<h1>登录云端战绩</h1>
+<input id="email" type="email" placeholder="邮箱">
+<input id="password" type="password" placeholder="密码">
+<div>
+<button id="signin">登录</button>
+<button id="signup" class="ghost">注册</button>
+<button id="forgot" class="ghost">忘记密码</button>
+</div>
+<p id="message">
+</p>
+</section>
+<section id="community" hidden aria-label="社区战绩">
+<div class="bar"><h2>社区战绩</h2><span class="muted">近 30 天</span>
+<div class="push"><button id="solo" aria-pressed="true">单打</button>
+<button id="duo" aria-pressed="false">双打</button></div></div>
+<div id="summary" aria-live="polite">正在读取统计…</div>
+<small>仅统计已结算的云端战绩。同一局有多位玩家上传时，分别计入。</small>
+</section>
+</div>
+<section id="reset" class="card" hidden>
+<h1>设置新密码</h1>
+<input id="newPassword" type="password" placeholder="新密码（至少 6 位）">
+<input id="newPassword2" type="password" placeholder="再次输入新密码">
+<button id="savePassword">保存新密码</button>
+<p id="resetMessage">
+</p>
+</section>
+<section id="app" hidden>
+<div class="toolbar">
+<strong id="account">
+</strong>
+<button id="refresh" class="ghost">刷新</button>
+</div>
+<div id="games" aria-live="polite">
+</div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
+</script>
+
+<script src="history.js?v=3">
+</script>
+<script src="visitor.js?v=1"></script>
+<script src="app.js?v=4">
+</script>
+</body>
+</html>
+

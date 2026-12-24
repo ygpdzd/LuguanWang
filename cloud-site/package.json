@@ -1,0 +1,6 @@
+{
+  "name": "luguanwang-site",
+  "private": true,
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "@supabase/supabase-js": "2.121.0" }
+}
