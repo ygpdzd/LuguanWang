@@ -1,0 +1,7 @@
+{
+  "name": "luguanwang-deploy",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix cloud-site ci --ignore-scripts --no-audit --no-fund && npm --prefix cloud-site run build"
+  }
+}
