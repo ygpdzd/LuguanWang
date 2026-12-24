@@ -28,13 +28,6 @@ details{border-left:1px solid #414752;padding:8px 0 8px 18px;margin-left:7px}sum
 #overview [aria-pressed=true]{color:var(--gold);background:#c6a77234}
 #overview .metrics{margin-bottom:26px}
 #overview small{margin-top:20px;line-height:1.7}
-.rank-row{display:grid;grid-template-columns:26px 1fr minmax(52px,auto) 56px;text-align:right;align-items:center;gap:8px;margin:12px 0}
-.rank-row span:first-child{text-align:left}
-.rank-row span:last-child{color:var(--dim)}
-.rank-row div,.rank-row i{height:8px;border-radius:6px;background:#282f3a}
-.rank-row i{display:block;background:#899eb7}
-.rank-row:first-of-type i{background:var(--gold)}
-#summary h2+.rank-row i{background:var(--gold)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}
 .tiles article{display:flex;position:relative;gap:14px;background:var(--panel);border-radius:12px;padding:16px;align-items:flex-start}
 .tiles article>img,.tiles article>.missing{width:76px;height:88px;border-radius:38px;flex:none}

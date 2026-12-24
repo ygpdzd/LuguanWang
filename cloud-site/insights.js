@@ -7,18 +7,21 @@ async function showRanks(duos){
     if(root.dataset.mode!==String(duos))return;
     await loadNames();
     if(root.dataset.mode!==String(duos))return;
+    const modeRows=data.filter(r=>r.duos===duos);
+    if($("heroCount"))$("heroCount").textContent=modeRows.filter(r=>!r.second_id).length;
+    if($("pairCount"))$("pairCount").textContent=modeRows.filter(r=>r.second_id).length;
     root.hidden=false;
     root.innerHTML='<div class="bar"><h2>社区排行 · '+(duos?'双打':'单打')+'</h2><button class="active">英雄</button><button>热门阵容</button><select class="push" aria-label="榜单排序"><option>出场次数</option><option>吃鸡率</option><option>平均名次</option><option>前半区率</option></select></div><small></small><div class="entries"></div><button hidden>展开更多</button>';
     const [hero,pair,more]=root.querySelectorAll("button"),sort=root.querySelector("select");
     let pairs=false,limit=5;
     function draw(){
       hero.classList.toggle("active",!pairs);pair.classList.toggle("active",pairs);
-      root.querySelector("small").textContent="近 30 天 · 至少 2 份战绩 · "+(pairs?"本人末回合开战时同时在场的两张随从，每局去重":"同一英雄的不同皮肤合并计算");
+      root.querySelector("small").textContent="近 30 天 · 至少 2 份已上传战绩 · "+(pairs?"本人末回合开战时同时在场的两张随从，每局去重":"同一英雄的不同皮肤合并计算")+" · 仅代表上传样本";
       const score=r=>[r.samples,r.wins/r.samples,-r.avg_place,r.top_half/r.samples][sort.selectedIndex];
       const rows=data.filter(r=>r.duos===duos&&!!r.second_id===pairs).sort((a,b)=>score(b)-score(a)||b.samples-a.samples);
       root.querySelector(".entries").innerHTML=rows.slice(0,limit).map((r,i)=>{
         const ids=[r.first_id,r.second_id].filter(Boolean);
-        return '<div class="entry"><b>'+(i+1)+'</b><div>'+ids.map(portrait).join("")+'</div><div>'+ids.map(id=>esc(title(id))).join(" + ")+'<small>'+r.samples+' 份 · 均排 '+r.avg_place+'</small></div><div>吃鸡 '+(100*r.wins/r.samples).toFixed(1)+'%<small>前'+(duos?2:4)+' '+(100*r.top_half/r.samples).toFixed(1)+'%</small></div></div>';
+        return '<div class="entry"><b>'+(i+1)+'</b><div>'+ids.map(portrait).join("")+'</div><div>'+ids.map(id=>esc(title(id))).join(" + ")+'<small>'+r.samples+' 份 · 均排 '+r.avg_place+'</small></div><div>吃鸡率 '+(100*r.wins/r.samples).toFixed(1)+'%<small>'+r.wins+'/'+r.samples+' · 前'+(duos?2:4)+' '+(100*r.top_half/r.samples).toFixed(1)+'%</small></div></div>';
       }).join("")||"暂时没有达到样本门槛的记录";
       more.hidden=rows.length<=limit;
     }

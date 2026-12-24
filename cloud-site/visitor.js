@@ -10,28 +10,16 @@ async function loadCommunity() {
     function render(duos) { showRanks(duos);
       $("solo").setAttribute("aria-pressed", String(!duos));
       $("duo").setAttribute("aria-pressed", String(duos));
-      const counts = Array(duos ? 4 : 8).fill(0);
-      let last = 0;
-      for (const row of data) {
-        if (row.duos !== duos) continue;
-        counts[row.place - 1] = Number(row.samples);
-        last = Math.max(last, Number(row.last_turn));
-      }
-      const total = counts.reduce((sum, n) => sum + n, 0);
+      const modeRows=data.filter(row=>row.duos===duos);
+      const total=modeRows.reduce((sum,row)=>sum+Number(row.samples),0);
+      const last=Math.max(0,...modeRows.map(row=>Number(row.last_turn)));
       if (!total) {
         box.textContent = "近 30 天暂无" + (duos ? "双打" : "单打") + "战绩";
         return;
       }
-      const average = counts.reduce((sum, n, i) => sum + n * (i + 1), 0) / total;
-      const percent = n => (100 * n / total).toFixed(1) + "%";
-      const metrics = [["战绩份数", total.toLocaleString("zh-CN")], ["吃鸡率", percent(counts[0])],
-        ["平均名次", average.toFixed(2)], ["最晚回合", last || "—"]];
-      box.innerHTML = '<div class="metrics">' + metrics.map(([k,v]) =>
-        '<div>' + k + '<strong>' + v + '</strong></div>').join("") +
-        '</div><h2>名次分布</h2>' + counts.map((n,i) =>
-          '<div class="rank-row"><span>#' + (i+1) + '</span><div><i style="width:' +
-          percent(n) + '"></i></div><span>' + n.toLocaleString("zh-CN") + '</span><span>' +
-          percent(n) + '</span></div>').join("");
+      box.innerHTML='<div class="metrics"><div>战绩份数<strong>'+total.toLocaleString("zh-CN")+
+        '</strong></div><div>最晚回合<strong>'+(last||"—")+
+        '</strong></div><div>上榜英雄<strong id="heroCount">—</strong></div><div>上榜随从组合<strong id="pairCount">—</strong></div></div>';
     }
     $("solo").onclick = () => render(false);
     $("duo").onclick = () => render(true);
