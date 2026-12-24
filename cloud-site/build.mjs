@@ -6,6 +6,8 @@ mkdirSync("dist", { recursive: true });
 let html = readFileSync("index.html", "utf8")
   .replace("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2", "supabase.js");
 cpSync("thumbs","dist/thumbs",{recursive:true});
+cpSync("prints","dist/prints",{recursive:true});
+copyFileSync("book.json","dist/book.json");
 for (const file of ["supabase.js", "style.css", "app.js", "history.js", "names.js", "visitor.js","catalog.js","library.js","insights.js"]) {
   const bytes = readFileSync(file === "supabase.js" ? sdk + "/dist/umd/supabase.js" : file);
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);

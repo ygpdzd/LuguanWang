@@ -44,10 +44,12 @@
 <section id="ranks" hidden></section><section id="featured"><div class="bar"><h2>英雄与技能</h2><button class="push" id="allHeroes">查看图鉴 ›</button></div><div class="tiles"></div></section>
 </div>
 <section id="library" hidden>
-<div class="bar"><h1>酒馆图鉴</h1><button id="heroes">英雄</button><button id="minions">随从</button><button id="favorites">收藏</button></div>
-<div class="bar"><input id="lookup" type="search" placeholder="搜索名称、种族、技能或效果" aria-label="搜索图鉴"><select id="tierFilter" aria-label="酒馆等级"></select><span id="found" class="muted"></span></div>
+<div class="bookhead"><h1>酒馆图鉴</h1><input id="lookup" type="search" placeholder="搜索卡牌、技能、效果" aria-label="搜索图鉴"><button id="favorites">☆ 收藏</button></div>
+<div id="shelves"></div>
+<div class="bar filters"><select id="tierFilter" aria-label="酒馆等级"></select><select id="tribeFilter" aria-label="随从种族"></select><select id="playMode" aria-label="对局模式"><option value="">全部模式</option><option value="solo">单打</option><option value="duo">双打</option></select><button id="clearBook">重置</button><span id="found" class="push muted" aria-live="polite"></span></div>
 <div class="tiles"></div><button id="more">加载更多</button>
 </section>
+<dialog id="cardDetail" aria-labelledby="cardTitle"><div id="cardBody"></div><button id="closeCard" aria-label="关闭详情">×</button></dialog>
 <section id="reset" class="card" hidden>
 <h1>设置新密码</h1>
 <input id="newPassword" type="password" autocomplete="new-password" aria-label="新密码" placeholder="新密码（至少 6 位）">

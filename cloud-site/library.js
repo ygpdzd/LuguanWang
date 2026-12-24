@@ -4,48 +4,128 @@ let saved=new Set();
 try{saved=new Set(JSON.parse(localStorage.getItem("favoriteCards")||"[]"))}catch{}
 function tile([id,name,tier,kind,label,text]){
   const sub=tier?tier+" 星 · "+label+" "+tribe(kind):label;
-  return '<article>'+portrait(id)+'<div><h2>'+esc(name)+'</h2><div class="subtitle">'+
+  return '<article><button class="heroPic" data-open="'+esc(id)+'" aria-label="查看'+esc(name)+'">'+portrait(id)+'</button>'+'<div><h2>'+esc(name)+'</h2><div class="subtitle">'+
     (tier?"":portrait(kind))+esc(sub)+'</div><p>'+esc(text)+'</p></div><button aria-label="收藏'+esc(name)+'" data-save="'+esc(id)+'" aria-pressed="'+saved.has(id)+'">'+(saved.has(id)?"★":"☆")+'</button></article>';
 }
 const featured=$("featured").querySelector(".tiles");
 const heroes=catalog.filter(c=>!c[2]);
 const startAt=Math.floor(Date.now()/86400000)%heroes.length;
 featured.innerHTML=heroes.concat(heroes).slice(startAt,startAt+3).map(tile).join("");
-let category="heroes",limit=24;
-$("tierFilter").innerHTML='<option value="">全部星级</option>'+Array.from({length:7},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+' 星</option>').join("");
-function drawBook(){
-  for(const type of ["heroes","minions","favorites"])$(type).classList.toggle("active",category===type);
-  const tier=$("tierFilter");
-  tier.hidden=category!=="minions";
-  const term=$("lookup").value.trim().toLowerCase();
-  const rows=catalog.filter(([id,name,t,k,l,d])=>{
-    if(category==="favorites"?!saved.has(id):category==="heroes"?t:!t||(tier.value&&t!==Number(tier.value)))return false;
-    return [name,t?tribe(k):"",l,d].join(" ").toLowerCase().includes(term);
-  });
-  $("found").textContent=rows.length+" 项";
-  $("library").querySelector(".tiles").innerHTML=rows.slice(0,limit).map(tile).join("")||
-    (category==="favorites"&&!saved.size?"点击卡片旁的星星，即可收藏到本机。":"没有匹配的卡牌");
-  $("more").hidden=rows.length<=limit;
+const sections={all:"全部",minions:"随从",heroes:"英雄",tavern:"酒馆法术",spell:"其他法术",trinket:"饰品",buddy:"伙伴",timewarped:"时空扭曲",darkgift:"黑暗之赐",power:"英雄技能",summon:"召唤物",darkmoon:"暗月奖品",anomaly:"畸变",quest:"任务",reward:"奖励",favorites:"收藏"};
+const grid=$("library").querySelector(".tiles"),dialog=$("cardDetail"),lookup=$("lookup"),tier=$("tierFilter"),race=$("tribeFilter");
+let bookRequest,book=[],cardsById=new Map(),category="minions",limit=24,results=[],deck=[],current,trail=[];
+function getBook(){
+  return bookRequest??=fetch("book.json").then(r=>{
+    if(!r.ok)throw Error();
+    return r.json();
+  }).then(list=>{
+    book=list;
+    cardsById=new Map(list.map(c=>[c.id,c]));
+    for(const c of list){
+      artIndex[c.id]=c.n;
+      c.related=c.links.map(id=>cardsById.get(id)).filter(Boolean);
+      c.search=[c.name,c.text,c.gold?.text,tribe(c.race||""),c.gift?.[2],...c.related.filter(x=>c.type==="hero"&&x.type==="hero_power").map(x=>x.name+" "+x.text)].join(" ").toLowerCase();
+    }
+  }).catch(e=>{bookRequest=null;throw e});
 }
-function browse(){
-  const open=$("library").hidden;
-  if(!open){switchPage();return}
+const baseId=id=>String(id).replace(/_G$|_SKIN_\w+$/,"");
+const star=c=>'<button class="star" aria-label="收藏'+esc(c.name)+'" data-save="'+esc(c.id)+'" aria-pressed="'+saved.has(c.id)+'">'+(saved.has(c.id)?"★":"☆")+'</button>';
+function face(c,gold=false){
+  const custom=c.art&&!gold;
+  const pic='<img loading="lazy" decoding="async" alt="'+esc(c.name)+'" src="prints/'+c.n+(gold?"g":c.art)+'.webp">';
+  const attrs=c.type==="minion"?'<i>'+c.attack+'</i><i>'+c.hp+'</i>':"";
+  return '<span class="face '+(custom?"crafted ":"")+c.type+'">'+pic+
+    (custom?'<b>'+esc(c.name)+'</b><span>'+esc(c.text||tribe(c.race||""))+'</span>'+attrs+'<em>'+(c.tier?c.tier+"★":c.cost+" ◆")+'</em>':"")+
+    (c.type==="hero"?'<strong>'+esc(c.name)+'</strong>':"")+
+    (c.gift?'<span class="gift"><i>'+c.gift[0]+'</i>'+esc(c.gift[2])+'<i>'+c.gift[1]+'</i></span>':"")+'</span>';
+}
+function drawBook(){
+  if(!book.length)return;
+  const q=lookup.value.trim().toLowerCase(),mode=$("playMode").value;
+  results=book.filter(c=>(category==="all"||(category==="favorites"?saved.has(c.id):category===c.group))&&
+    (!mode||!c.mode||c.mode===mode)&&(!tier.value||String(c.size||c.tier)===tier.value)&&
+    (!race.value||c.race?.split("/").includes(race.value))&&c.search.includes(q));
+  $("found").textContent=results.length+" 张";
+  grid.innerHTML=results.slice(0,limit).map(c=>'<article><button class="print" data-open="'+esc(c.id)+'" aria-label="查看'+esc(c.name)+'">'+face(c)+'</button>'+star(c)+'</article>').join("")||
+    '<div class="empty">'+(category==="favorites"&&!saved.size?"还没有收藏":"没有匹配的卡牌")+'</div>';
+  $("more").hidden=results.length<=limit;
+  if(!results.length&&q&&category!=="all"){
+    const all=document.createElement("button");
+    all.textContent="搜索全部分类";
+    all.onclick=()=>{$("playMode").value="";chooseShelf("all")};
+    grid.firstElementChild.append(" ",all);
+  }
+}
+const options=(label,obj)=>'<option value="">'+label+'</option>'+Object.entries(obj).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("");
+race.innerHTML=options("全部种族",tribes);
+$("shelves").innerHTML=Object.entries(sections).filter(([k])=>k!=="favorites").map(([k,v])=>'<button data-shelf="'+k+'">'+v+'</button>').join("");
+$("favorites").dataset.shelf="favorites";
+function chooseShelf(k){
+  category=k;limit=24;
+  for(const b of document.querySelectorAll("[data-shelf]"))b.setAttribute("aria-pressed",String(b.dataset.shelf===k));
+  tier.hidden=!["minions","tavern","buddy","timewarped","trinket","all","favorites","summon"].includes(k);
+  tier.innerHTML=k==="trinket"?options("全部饰品",{lesser:"小饰品",greater:"大饰品"}):k==="timewarped"?options("全部时空",{3:"小时空",5:"大时空"}):options("全部星级",Object.fromEntries(Array.from({length:7},(_,i)=>[i+1,(i+1)+" 星"])));
+  race.hidden=!["minions","buddy","summon","all","favorites","timewarped"].includes(k);
+  race.value="";drawBook();
+}
+async function browse(){
+  if(!$("library").hidden){switchPage();return}
   $("library").hidden=false;
   $("home").hidden=$("auth").hidden=$("app").hidden=true;
   $("browse").textContent="返回 ›";
-  drawBook();
   scrollTo(0,0);
+  if(!book.length)grid.textContent="正在打开图鉴…";
+  try{await getBook();drawBook()}catch{grid.innerHTML='<button id="retryBook">重新加载</button>';$("retryBook").onclick=()=>{$("library").hidden=true;browse()}}
 }
+chooseShelf(category);
 $("browse").onclick=browse;
-$("allHeroes").onclick=()=>{$("heroes").click();browse()};
-for(const type of ["heroes","minions","favorites"])$(type).onclick=()=>{
-  category=type;limit=24;$("lookup").value="";$("tierFilter").value="";drawBook();
-};
-$("lookup").oninput=$("tierFilter").onchange=()=>{limit=24;drawBook()};
+$("allHeroes").onclick=()=>{lookup.value="";chooseShelf("heroes");browse()};
+for(const b of document.querySelectorAll("[data-shelf]"))b.onclick=()=>{lookup.value="";chooseShelf(b.dataset.shelf)};
+$("clearBook").onclick=()=>{lookup.value=$("playMode").value="";chooseShelf("minions")};
+lookup.oninput=()=>{limit=24;drawBook()};
+tier.onchange=race.onchange=$("playMode").onchange=()=>{limit=24;drawBook()};
 $("more").onclick=()=>{limit+=24;drawBook()};
-document.addEventListener("click",e=>{
-  const b=e.target.closest("[data-save]");
+function detail(c,gold=false){
+  current=c;
+  const g=gold?c.gold:null,idx=deck.indexOf(c),skill=c.type==="hero"&&c.related.find(x=>x.type==="hero_power");
+  const stats=c.type==="minion"?'<span class="combatStats">'+(g?.a??c.attack)+' / '+(g?.h??c.hp)+'</span>':"";
+  const sub=[sections[c.group],c.tier?c.tier+" 星":"",tribe(c.race||""),c.mode?c.mode==="solo"?"单打":"双打":"",c.size?c.size==="greater"?"大饰品":"小饰品":""].filter(Boolean);
+  $("cardBody").innerHTML='<div class="exhibit">'+face(c,!!g)+'</div><section><small>'+esc(sub.join(" · "))+'</small><h2 id="cardTitle">'+esc(c.name)+stats+'</h2>'+
+    (c.gold?'<div class="versions"><button aria-pressed="'+!g+'">普通</button><button aria-pressed="'+!!g+'">金色</button></div>':"")+
+    (skill?'<h3>'+esc(skill.name)+'</h3>':"")+'<p>'+esc(skill?.text||g?.text||c.text)+'</p>'+
+    (c.gift?'<p>第 '+c.gift[0]+' – '+c.gift[1]+' 回合 · '+esc(c.gift[2])+'</p>':"")+
+    '<div class="related">'+c.related.map(x=>'<button data-open="'+esc(x.id)+'">'+portrait(x.id)+'<span><small>'+sections[x.group]+'</small>'+esc(x.name)+'</span></button>').join("")+'</div>'+
+    '<div class="bar">'+(trail.length?'<button id="backCard">‹ 返回</button>':idx>=0&&deck.length>1?'<button id="prevCard" aria-label="上一张">‹</button><small>'+(idx+1)+' / '+deck.length+'</small><button id="nextCard" aria-label="下一张">›</button>':"")+star(c)+'</div></section>';
+  dialog.scrollTop=0;
+  if($("prevCard")){
+    $("prevCard").onclick=()=>detail(deck[(idx+deck.length-1)%deck.length]);
+    $("nextCard").onclick=()=>detail(deck[(idx+1)%deck.length]);
+  }
+  if($("backCard"))$("backCard").onclick=()=>detail(trail.pop());
+  dialog.querySelectorAll(".versions button").forEach((b,i)=>b.onclick=()=>detail(c,!!i));
+}
+$("closeCard").onclick=()=>dialog.close();
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+dialog.onkeydown=e=>{
+  if(e.key==="ArrowRight")$("nextCard")?.click();
+  if(e.key==="ArrowLeft")$("prevCard")?.click();
+};
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-open],[data-save]");
   if(!b)return;
+  if(b.hasAttribute("data-open")){
+    const id=b.dataset.open,inside=dialog.open;
+    if(!inside){$("cardBody").innerHTML='<p id="cardTitle">正在打开…</p>';dialog.showModal()}
+    try{
+      await getBook();if(!dialog.open)return;
+      const c=cardsById.get(id)||cardsById.get(baseId(id));
+      if(!c){$("cardBody").innerHTML='<p id="cardTitle">'+esc(b.getAttribute("title")||title(id))+'</p>';return}
+      if(inside)trail.push(current);
+      else{trail=[];deck=b.closest("#library")?results:[]}
+      detail(c,!!c.gold&&(id.endsWith("_G")||b.classList.contains("gold")));
+    }catch{$("cardBody").innerHTML='<p id="cardTitle">无法加载卡牌，请重新打开</p>'}
+    return;
+  }
   const id=b.dataset.save;
   if(saved.has(id))saved.delete(id);else saved.add(id);
   try{localStorage.setItem("favoriteCards",JSON.stringify([...saved]))}catch{}
@@ -54,6 +134,7 @@ document.addEventListener("click",e=>{
   });
   if(category==="favorites")drawBook();
 });
+
 function drawInsights(box,rows){
   if(!rows.length)return;
   const grouped=new Map();

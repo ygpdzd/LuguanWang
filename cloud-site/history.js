@@ -148,7 +148,7 @@ function lineup(p,label){
     (power?portrait(power)+esc(title(power)):"")+'</div><div class="board">'+
     (p?.Board?.slice().sort((a,b)=>a.Position-b.Position).map(m=>{
       const info=[m.Golden?"金色":"",title(m.CardId),...(m.Keywords||[]),...(m.Effects||[]).map(e=>title(e.SourceCardId||e.CardId)+" "+signed(e.Attack)+"/"+signed(e.Health))].filter(Boolean);
-      return '<button class="unit '+(m.Golden?"gold":"")+'" title="'+esc(info.join(" · "))+'">'+portrait(m.CardId)+'<span>'+esc(title(m.CardId))+'</span><b>'+esc(m.Attack)+' / '+esc(m.Health)+'</b></button>';
+      return '<button data-open="'+esc(m.CardId)+'" class="unit '+(m.Golden?"gold":"")+'" title="'+esc(info.join(" · "))+'">'+portrait(m.CardId)+'<span>'+esc(title(m.CardId))+'</span><b>'+esc(m.Attack)+' / '+esc(m.Health)+'</b></button>';
     }).join("")||(p?.Board?"空场":"未记录阵容"))+'</div><div class="notes"></div>'+
     effects.map(id=>'<small>'+(p.TriggeredEffects?.includes(id)?"已触发":"开战时")+' · '+esc(title(id))+'</small>').join("")+'</section>';
 }

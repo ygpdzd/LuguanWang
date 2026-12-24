@@ -40,7 +40,7 @@ async function showRanks(duos){
     const threshold=duos?"前二":"前四";
     root.innerHTML='<div class="bar">'+Object.entries(kinds).map(([k,v])=>'<button data-kind="'+k+'">'+v+'</button>').join("")+
       '<select class="push" aria-label="最低样本">'+[2,5,10,30,100].map(n=>'<option value="'+n+'">至少 '+n+' 份</option>').join("")+'</select><select aria-label="排序"></select></div>'+
-      '<div class="bar" hidden><input type="search" placeholder="搜索随从" aria-label="搜索随从"><select aria-label="星级"><option value="">全部星级</option>'+Array.from({length:7},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+' 星</option>').join("")+'</select></div><small></small><div class="entries"></div><button hidden>展开更多</button>';
+      '<div class="bar" hidden><input type="search" placeholder="搜索随从" aria-label="搜索随从"><select aria-label="星级"><option value="">全部星级</option>'+Array.from({length:7},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+' 星</option>').join("")+'</select></div><details class="method"><summary>统计口径</summary><small></small></details><div class="entries"></div><button hidden>展开更多</button>';
     const [minimum,sort,tier]=root.querySelectorAll("select"),search=root.querySelector("input"),more=root.lastElementChild;
     minimum.value=rankMin;
     let count=10;
@@ -64,7 +64,7 @@ async function showRanks(duos){
         const ids=r.label.split(","),race=rankKind==="tribe",unit=meta.get(r.label);
         const name=race?tribes[r.label]||r.label:ids.map(id=>meta.get(id)?.[1]||title(id)).join(" · ");
         const detail=r.samples?r.samples+" 份 · 均排 "+r.avg_place+" · 吃鸡 "+pct(r.wins,r.samples):"末回合样本不足";
-        return '<div class="rankrow"><b>'+(i+1)+'</b><div class="rankname">'+(race?"":'<div>'+ids.map(portrait).join("")+'</div>')+'<div>'+esc(name)+(card&&unit?' · '+unit[2]+' 星':'')+'<small>'+detail+'</small></div></div>'+
+        return '<div class="rankrow"><b>'+(i+1)+'</b><div class="rankname">'+(race?"":'<div>'+ids.map(id=>'<button class="rankPic" data-open="'+esc(id)+'" aria-label="查看'+esc(meta.get(id)?.[1]||title(id))+'">'+portrait(id)+'</button>').join("")+'</div>')+'<div>'+esc(name)+(card&&unit?' · '+unit[2]+' 星':'')+'<small>'+detail+'</small></div></div>'+
           (card?'<div>选取 '+pct(r.picked,r.seen)+'<small>'+(r.seen?r.picked+'/'+r.seen+' 次':'暂无有效观测')+' · 上场 '+pct(r.samples,r.boards)+'</small></div>':'')+
           '<div class="success">胜率 '+pct(r.top_half,r.samples)+'<small>'+threshold+' '+(r.samples?r.top_half+'/'+r.samples:'—')+'</small><meter min="0" max="1" value="'+(r.samples?r.top_half/r.samples:0)+'"></meter></div></div>';
       }).join("")||(legacy?"该榜单等待云端统计升级。":rankKind==="board"?"暂无重复达到门槛的完整阵容，可查看核心组合。":"暂无符合筛选条件的样本。");
