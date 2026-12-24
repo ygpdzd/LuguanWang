@@ -4,5 +4,7 @@
   "main": "cloud-site/worker.mjs",
   "workers_dev": true,
   "build": { "command": "npm run build" },
+  "durable_objects": { "bindings": [{ "name": "WATCH", "class_name": "WatchRoom" }] },
+  "migrations": [{ "tag": "watch-v1", "new_sqlite_classes": ["WatchRoom"] }],
   "assets": { "binding": "ASSETS", "directory": "./cloud-site/dist" }
 }
