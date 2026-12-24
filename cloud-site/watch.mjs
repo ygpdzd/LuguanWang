@@ -1,9 +1,11 @@
 // A room exists only while the host socket is open. No match data or message storage.
-export function joinWatch(request, env) {
+export async function joinWatch(request, env) {
   const code=request.headers.get("X-Watch-Code") || "";
   if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket" || !/^[A-F0-9]{12}$/.test(code))
     return new Response(null,{status:400});
-  return env.WATCH.get(env.WATCH.idFromName(code)).fetch(request);
+  if(!env.WATCH)return new Response(null,{status:503});
+  try{return await env.WATCH.get(env.WATCH.idFromName(code)).fetch(request)}
+  catch{return new Response(null,{status:502})}
 }
 
 export class WatchRoom {
@@ -22,11 +24,16 @@ export class WatchRoom {
     if(host ? peers.length>0 : !members.some(m=>m.host))return new Response(null,{status:409});
     if(peers.length>=8 || members.some(m=>m.name===alias))return new Response(null,{status:409});
     const slot=[0,1,2,3,4,5,6,7].find(n=>!members.some(m=>m.slot===n));
-    const [client,socket]=Object.values(new WebSocketPair());
+    const pair=new WebSocketPair(),client=pair[0],socket=pair[1];
+    try{
     this.ctx.acceptWebSocket(socket);
     socket.serializeAttachment({host,slot,name:alias,id:crypto.randomUUID(),last:0});
     this.roster();
     return new Response(null,{status:101,webSocket:client});
+    }catch(e){
+      try{socket.close(1011,"Failed to join")}catch{}
+      return new Response(null,{status:503,headers:{"X-Watch-Error":e.name}});
+    }
   }
   send(peers,data){
     const text=JSON.stringify(data);
