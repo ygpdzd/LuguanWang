@@ -43,29 +43,32 @@
       </div>
     </div>
   </div>
-  <h2 class="featureHead">在线体验 <small>查牌、看排行无需登录 · 个人战绩需登录</small></h2>
-  <section class="tour" aria-label="体验功能">
-    <div class="tourMenu">
-      <button aria-pressed="true" data-demo="cards"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg><b>酒馆图鉴</b><span>查看黑暗之赐的适用回合与随从，区分大小时空酒馆和饰品。</span></button>
-      <button aria-pressed="false" data-demo="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10h5v10m0 0V4h6v16m0 0V8h5v12M2 20h20"/></svg><b>社区数据</b><span>分单打和双打，对比英雄、种族和阵容胜率，查看热门随从的选取率。</span></button>
-      <button aria-pressed="false" data-demo="replay"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6m2-2 6 4-6 4Z"/></svg><b>战绩复盘</b><span>逐回合看买卖、出牌、施法目标和触发顺序，对照双方阵容与伤害。</span></button>
-    </div>
-    <div class="demo">
-      <div class="demoTop"><div id="demoChoices"></div><a id="demoLink" href="#library">打开图鉴 ›</a></div>
-      <div id="demoBody" aria-live="polite"></div>
-      <div id="exampleTip"></div>
-    </div>
-  </section>
-  <div id="featureNotes"></div>
   <section class="screens">
-    <h2>桌面端实机截图 <small>开发版 · 点击放大查看操作细节</small></h2>
+    <h2>对局助手 <small>开发版实机 · 点击放大</small></h2>
     <div id="shots">
-      <button><img loading="lazy" src="shots/overlay.webp" alt="战绩、预测与上次交战阵容">对局悬浮窗</button>
+      <button><img loading="lazy" src="shots/overlay.webp" alt="战绩、预测与最终阵容">胜率预测与最终阵容</button>
+      <button><img loading="lazy" src="shots/history.webp" alt="名次与每局分数变化">历史战绩</button>
       <button><img loading="lazy" src="shots/recruit.webp" alt="购买、打出和施法记录">准备阶段</button>
       <button><img loading="lazy" src="shots/chain.webp" alt="法术目标与连锁增益">效果追溯</button>
       <button><img loading="lazy" src="shots/combat.webp" alt="攻击、死亡与召唤时间轴">战斗时间轴</button>
     </div>
-    <p class="releaseNote">上方下载的 v0.1.0 提供悬浮图鉴。对局预测、详细复盘和观战交流需要对应的开发版。</p>
+    <p class="releaseNote">公开版 v0.1.0 仅含悬浮图鉴。</p>
+  </section>
+  <h2 class="featureHead">在线体验</h2>
+  <section class="tour" aria-label="体验功能">
+    <div class="tourMenu">
+      <button aria-pressed="true" data-demo="cards"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg><b>酒馆图鉴</b><span>黑暗之赐 · 时空酒馆 · 饰品</span></button>
+      <button aria-pressed="false" data-demo="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10h5v10m0 0V4h6v16m0 0V8h5v12M2 20h20"/></svg><b>社区数据</b><span>英雄胜率 · 阵容排行 · 选取率</span></button>
+      <button aria-pressed="false" data-demo="replay"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6m2-2 6 4-6 4Z"/></svg><b>战绩复盘</b><span>逐回合对比阵容和出牌</span></button>
+    </div>
+    <div class="demo">
+      <div class="demoTop"><div id="demoChoices"></div><a id="demoLink" href="#library">打开图鉴 ›</a></div>
+      <div id="demoBody" aria-live="polite"></div>
+
+    </div>
+  </section>
+
+  <section class="screens help">
     <details class="setup"><summary>怎样追踪关键随从，保存成一套阵容？</summary>
       <ol><li>开发版中，在图鉴右键选择「追踪随从」，也可以用 <kbd>Alt</kbd> + 左键标记。设置里可改用 Ctrl、Shift 或关闭快捷键。</li>
       <li>打开控制中心的「套路」，确认已选随从，填写名称和评分后保存。</li>
@@ -79,7 +82,7 @@
   </section>
   <section class="watchGuide">
     <div><h2>和好友一起看这局 <small>观战测试版</small></h2>
-      <p>在炉石里观战好友，插件会把能看到的回合、出牌和阵容单独保存在「历史战绩 → 观战记录」。中途退出也能回看，不计入个人战绩，不上传云端。</p>
+      <p>点选画面发批注，按颜色区分好友。观战记录仅存本机。</p>
       <details class="setup"><summary>两个人怎么连上？</summary>
         <ol><li>双方运行观战测试版。被观战者点右上角「观战交流」，填写昵称，创建本局邀请。</li>
         <li>把 12 位邀请码发给好友。好友在炉石中开始观战后，展开「观战 · 玩家名」，填入昵称和邀请码。</li>
@@ -89,7 +92,7 @@
     <div class="watchSample"><div><strong>观战交流</strong><small>交互示例</small><button id="quietAll" aria-pressed="false">全部屏蔽</button></div>
       <div style="--ink:#8dd7ff"><b>● 小蓝</b><span>留这张，等三连</span><button aria-pressed="false">屏蔽</button></div>
       <div style="--ink:#a4e5ac"><b>● 阿青</b><span>注意站位！</span><button aria-pressed="false">屏蔽</button></div>
-      <small>试试单独屏蔽或全部屏蔽。名单只显示已加入交流的昵称，每人一种颜色，含房主最多 8 人。</small>
+      <small>最多 8 人 · 仅显示加入交流的好友</small>
     </div>
   </section>
   <details class="setup"><summary>如何使用桌面悬浮图鉴？</summary>

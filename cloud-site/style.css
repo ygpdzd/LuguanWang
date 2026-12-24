@@ -205,18 +205,13 @@ body:has(dialog[open]){overflow:hidden}
 .hand button:is(:hover,:focus-visible){transform:translateY(-10px) scale(1.08);z-index:5;filter:drop-shadow(0 9px 18px #e2ac5659)}
 .featureHead,.watchGuide h2{font-size:19px;margin:0 0 15px}
 .featureHead small,.watchGuide h2 small{display:inline-block;font-weight:400;margin-left:10px}
-#exampleTip{font-size:13px;line-height:1.75;color:#e2d4bc;margin-top:14px;border-top:1px solid #ffffff13;padding-top:12px}
-#featureNotes,.watchGuide{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin:22px 0 40px}
-#featureNotes>div{padding:0 12px}
-#featureNotes b{font-size:12px;color:var(--gold);margin-right:10px}
-#featureNotes h3{display:inline;font-size:15px}
-#featureNotes p,.watchGuide p,#zoom p,.releaseNote{color:#b6bdca;line-height:1.8;font-size:13px;margin:8px 0 0}
+.watchGuide p,#zoom p,.releaseNote{color:#b6bdca;line-height:1.8;font-size:13px;margin:8px 0 0}
 #shots span{display:block;color:#acb5c5;font-size:12px;margin:7px 8px 0;line-height:1.6}
 #shots button{display:flex;flex-direction:column;align-items:center}
 #zoom p{max-width:600px;padding:4px 14px 10px;margin:auto}
 #zoom img{margin:auto}
 .releaseNote{margin-top:14px}
-.watchGuide{grid-template-columns:1.1fr 1fr;padding:26px;background:linear-gradient(120deg,#202632,#191c25);border-radius:18px;margin:28px 0 0;align-items:center}
+.watchGuide{display:grid;gap:24px;grid-template-columns:1.1fr 1fr;padding:26px;background:linear-gradient(120deg,#202632,#191c25);border-radius:18px;margin:28px 0 0;align-items:center}
 .watchGuide .setup{padding:12px 0 0;border:none}
 .watchGuide ol{padding-left:22px;font-size:13px}
 .watchSample{padding:15px;background:#11151d;border-radius:12px}
@@ -228,8 +223,8 @@ body:has(dialog[open]){overflow:hidden}
 .watchSample .silenced span{font-size:0}
 .watchSample .silenced span:after{content:"已屏蔽";font-size:12px;color:var(--dim)}
 @media(max-width:800px){
- #featureNotes,.watchGuide{grid-template-columns:1fr;gap:15px}
- #featureNotes p{margin-top:4px}
+ .watchGuide{grid-template-columns:1fr;gap:15px}
+
  .watchGuide{padding:14px}
  .watchSample{padding:10px}
  .watchSample>div{gap:6px}
@@ -264,11 +259,22 @@ body:has(dialog[open]){overflow:hidden}
 .moves small{width:54px;flex:none;color:var(--gold)}
 .moves button{padding:4px;background:none;font-size:12px;text-align:left}
 .moves img{width:26px;height:26px;object-fit:cover;border-radius:50%}
-.screens{margin:32px 0 14px}.screens h2{margin-bottom:16px;font-size:19px}.screens small{margin-left:10px;font-weight:400}
+.screens{margin:12px 0 34px}.screens.help{margin:16px 0}.screens h2{margin-bottom:16px;font-size:19px}.screens small{margin-left:10px;font-weight:400}
 #shots{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 #shots button{padding:0 0 12px;overflow:hidden;background:#1c2029;border-radius:14px;color:#e7d6b8}
 #shots img{width:100%;aspect-ratio:1.4;height:auto;object-fit:cover;object-position:top;display:block;margin-bottom:12px;border-radius:0}
-#shots button:first-child img{object-fit:contain;background:#343942}
+#shots button:first-child{grid-column:1/-1;display:grid;grid-template-columns:26% 1fr;grid-template-rows:1fr 1fr;text-align:left;padding:0 0 0 26px;font-size:18px;font-weight:600;background:linear-gradient(110deg,#222936,#343942 30%)}
+#shots button:first-child img{grid-column:2;grid-row:1/3;aspect-ratio:1141/358;object-fit:contain;margin:0}
+#shots button:first-child span{margin:6px 12px 0 0;align-self:start;font-weight:400;font-size:13px}
+#shots button{font-size:16px;transition:transform .18s}
+#shots button:hover{transform:translateY(-3px);filter:brightness(1.1)}
+#shots button:first-child{align-items:end}
+#shots button:first-child img{align-self:center}
+@media(max-width:800px){
+ #shots button:first-child{display:flex;padding:0 0 12px;align-items:center;text-align:center;font-size:16px}
+ #shots button:first-child img{margin-bottom:10px}
+ #shots button:first-child span{align-self:center;margin:5px 8px 0;font-size:12px}
+}
 #zoom{padding:6px;background:#171c25;border:0;border-radius:12px;color:white;max-width:96vw}
 #zoom::backdrop{background:#060911de}#zoom>div{justify-content:center;margin-bottom:6px}
 #zoom img{display:block;width:auto;height:auto;max-width:90vw;max-height:66dvh;border-radius:0}

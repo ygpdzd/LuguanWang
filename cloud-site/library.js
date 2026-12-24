@@ -106,43 +106,10 @@ $("browse").onclick=()=>{
   const card=(id,full)=>'<button data-open="'+esc(id)+'" aria-label="查看'+esc(namesById.get(id)||"卡牌")+'">'+
     (full?'<img loading="lazy" src="prints/'+artIndex[id]+'.webp" alt="">':portrait(id))+'</button>';
   const moveCard=id=>'<button data-open="'+id+'">'+portrait(id)+esc(namesById.get(id))+'</button>';
-  const tips={
-    cards:[
-      "死亡之口：从第 5 回合起可用于亡语随从，∞ 表示没有截止回合。战斗开始时，它会先触发一次亡语。",
-      "点开时空扭曲雄斑虎，再点关联的雌斑虎。普通版回合结束召唤一只，金色版召唤两只。",
-      "手风琴机器人肖像每回合结束都会给最左、最右的机械各吸附一个机器人。点卡面查看关联随从。"
-    ],
-    stats:[
-      "单打看前四率。例如 10 局有 6 局进入前四，其中 2 局第一，前四率是 60%，吃鸡率是 20%。",
-      "双打按队伍名次算。例：10 局有 6 局进入前两队，前二率就是 60%。切换模式后，样本也随之切换。"
-    ],
-    replay:[
-      "第 8 回合买入并打出巨狼幼崽。对照上方开战阵容，看看这一轮为什么受到了 5 点伤害。",
-      "第 9 回合打出巨大的金刚鹦鹉，阵容从三只变成四只。点头像查看它的攻击触发条件。",
-      "第 10 回合卖掉雄斑虎，打出巨狼戈德林。战斗中金刚鹦鹉触发了它的亡语。点箭头两侧的随从查看效果。"
-    ]
-  };
-  const notes={
-    cards:[
-      ["先缩小范围","按单打或双打筛选，再选种族、星级。时空扭曲可分小时空和大时空，饰品可分大小。"],
-      ["搜效果也能找牌","忘了名字就搜「亡语」或「磁力」。搜英雄技能也能找到对应英雄，点开可看技能和关联卡。"],
-      ["把常用牌留下","点星标加入收藏，下次在同一浏览器打开「收藏」即可查看。支持金色的随从可在详情里对照攻防和描述。"]
-    ],
-    stats:[
-      ["选英雄看样本","在完整排行设置最低样本量，按胜率、吃鸡率或平均名次排序。相同英雄的不同皮肤合并统计。"],
-      ["看阵容还是核心组合","完整阵容按随从及数量分组，忽略站位和金色。核心组合只看两张牌是否同场。种族榜要求同族至少 3 个且数量最多。"],
-      ["选取率和上场率","商店里看见 10 次、买了 3 次，选取率为 30%，冻结不重复计数。上场率看末回合阵容中有这张牌的比例。"]
-    ],
-    replay:[
-      ["先找转折回合","登录后按单打、双打查看已同步的对局，从名次和积分变化进入详情。默认打开最后一回合，点回合列表可往前追。"],
-      ["准备阶段看操作","按顺序查看购买、出售、打出和施法。点卡牌看效果，展开事件看时间、目标和已记录的属性变化。"],
-      ["战斗阶段看结果","对照开战阵容、英雄技能和伤害，沿时间轴检查攻击、召唤和阵亡。双打有记录时还可查看双方队友的阵容。"]
-    ]
-  };
   let revision=0;
   async function preview(key,i){
     const token=++revision;
-    $("exampleTip").textContent=tips[key][i];
+
     [...choices.children].forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
     link.onclick=null;
     if(key==="cards"){
@@ -200,8 +167,7 @@ $("browse").onclick=()=>{
     for(const b of menu)b.setAttribute("aria-pressed",String(b===button));
     const key=button.dataset.demo,[labels,href,label]=demos[key];
     link.href=href;link.textContent=label+" ›";
-    $("featureNotes").innerHTML=notes[key].map(([heading,copy],i)=>
-      '<div><b>0'+(i+1)+'</b><h3>'+heading+'</h3><p>'+copy+'</p></div>').join("");
+
     choices.replaceChildren(...labels.map((name,i)=>{
       const b=document.createElement("button");b.textContent=name;b.onclick=()=>preview(key,i);return b;
     }));
@@ -210,14 +176,15 @@ $("browse").onclick=()=>{
   menu[0].click();
   const shots=[...$("shots").querySelectorAll("img")],zoom=$("zoom");
   const captions=[
-    "移入英雄头像查看上次交战时的战队，点击固定。预测栏展示本轮模拟的胜、平、负和出局概率；左侧可查看最近战绩与分数变化。",
+    "移入左侧战绩查看该局的最终阵容。预测栏展示本轮模拟的胜、平、负和出局概率；左侧可查看最近战绩与分数变化。",
+    "按单打或双打查看最近对局，点开一局查看各回合阵容和操作。",
     "选择准备阶段，沿时间轴查看买入、出售、打出和施法。点事件核对具体卡牌、目标，以及操作前后的数值。",
     "从一次施法往下读：先看法术直接作用的随从，再看哪些随从因此触发、追加了什么效果。连续重复的触发可展开查看。",
     "切换到战斗阶段，按时间查看攻击、伤害、召唤和死亡。对照开战阵容，找出关键随从离场的时刻。"
   ];
   shots.forEach((img,i)=>{
     const copy=document.createElement("span");
-    copy.textContent=["上次阵容、胜负概率与分数变化","买了什么、打出什么、目标是谁","从施法一路追到连锁增益","按时间查看攻击、召唤与阵亡"][i];
+    copy.textContent=["看本轮胜负概率，回顾最近战队","名次与分数变化","买卖、出牌与施法目标","查看法术引发的连锁增益","定位攻击、召唤与阵亡"][i];
     img.parentElement.append(copy);
   });
   const quiet=$("quietAll"),individual=document.querySelectorAll(".watchSample div:not(:first-child) button");
