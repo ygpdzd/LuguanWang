@@ -203,6 +203,39 @@ body:has(dialog[open]){overflow:hidden}
 .hand button:nth-child(2){z-index:3}
 .hand img{width:100%;height:auto;display:block;border-radius:0}
 .hand button:is(:hover,:focus-visible){transform:translateY(-10px) scale(1.08);z-index:5;filter:drop-shadow(0 9px 18px #e2ac5659)}
+.featureHead,.watchGuide h2{font-size:19px;margin:0 0 15px}
+.featureHead small,.watchGuide h2 small{display:inline-block;font-weight:400;margin-left:10px}
+#exampleTip{font-size:13px;line-height:1.75;color:#e2d4bc;margin-top:14px;border-top:1px solid #ffffff13;padding-top:12px}
+#featureNotes,.watchGuide{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin:22px 0 40px}
+#featureNotes>div{padding:0 12px}
+#featureNotes b{font-size:12px;color:var(--gold);margin-right:10px}
+#featureNotes h3{display:inline;font-size:15px}
+#featureNotes p,.watchGuide p,#zoom p,.releaseNote{color:#b6bdca;line-height:1.8;font-size:13px;margin:8px 0 0}
+#shots span{display:block;color:#acb5c5;font-size:12px;margin:7px 8px 0;line-height:1.6}
+#shots button{display:flex;flex-direction:column;align-items:center}
+#zoom p{max-width:600px;padding:4px 14px 10px;margin:auto}
+#zoom img{margin:auto}
+.releaseNote{margin-top:14px}
+.watchGuide{grid-template-columns:1.1fr 1fr;padding:26px;background:linear-gradient(120deg,#202632,#191c25);border-radius:18px;margin:28px 0 0;align-items:center}
+.watchGuide .setup{padding:12px 0 0;border:none}
+.watchGuide ol{padding-left:22px;font-size:13px}
+.watchSample{padding:15px;background:#11151d;border-radius:12px}
+.watchSample>div{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+.watchSample b{color:var(--ink);font-size:13px}
+.watchSample button{margin-left:auto;font-size:12px;padding:7px 10px}
+.watchSample small{line-height:1.7}
+.watchSample span{font-size:13px}
+.watchSample .silenced span{font-size:0}
+.watchSample .silenced span:after{content:"已屏蔽";font-size:12px;color:var(--dim)}
+@media(max-width:800px){
+ #featureNotes,.watchGuide{grid-template-columns:1fr;gap:15px}
+ #featureNotes p{margin-top:4px}
+ .watchGuide{padding:14px}
+ .watchSample{padding:10px}
+ .watchSample>div{gap:6px}
+ .featureHead small{display:block;margin:5px 0 0}
+ #shots img{flex-shrink:0}
+}
 .tour{display:grid;grid-template-columns:34% 1fr;gap:22px;padding:18px;background:linear-gradient(120deg,#1e232e,#191c25);border-radius:22px}
 .tourMenu{display:grid;gap:4px}
 .tourMenu button{display:grid;grid-template-columns:28px 1fr;align-items:center;gap:5px 12px;text-align:left;background:none;padding:15px;border-radius:14px;font-size:17px}
@@ -238,7 +271,7 @@ body:has(dialog[open]){overflow:hidden}
 #shots button:first-child img{object-fit:contain;background:#343942}
 #zoom{padding:6px;background:#171c25;border:0;border-radius:12px;color:white;max-width:96vw}
 #zoom::backdrop{background:#060911de}#zoom>div{justify-content:center;margin-bottom:6px}
-#zoom img{display:block;width:auto;height:auto;max-width:90vw;max-height:80dvh;border-radius:0}
+#zoom img{display:block;width:auto;height:auto;max-width:90vw;max-height:66dvh;border-radius:0}
 @media(max-width:800px){#shots{grid-template-columns:1fr 1fr}.moves button{flex-wrap:wrap}}
 .sampleCards button:hover,.sampleBoard button:hover{transform:translateY(-5px)}
 .sampleRank{display:grid;grid-template-columns:38px 1.3fr 50px 2fr 60px;align-items:center;gap:10px;text-align:left}

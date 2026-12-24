@@ -27,7 +27,7 @@
     <div class="pitch">
       <div class="kicker">✦　酒馆战棋助手</div>
       <h1>炉管王</h1>
-      <p>对局中随手查牌，结束后按回合复盘。</p>
+      <p>选英雄看排行，对局查卡牌，赛后逐回合复盘。</p>
       <div class="actions">
         <a class="download" href="https://github.com/ygpdzd/LuguanWang/releases/download/v0.1.0/LuguanWang-v0.1.0-win-x64.zip">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载 Windows 版</a>
@@ -43,6 +43,7 @@
       </div>
     </div>
   </div>
+  <h2 class="featureHead">在线体验 <small>查牌、看排行无需登录 · 个人战绩需登录</small></h2>
   <section class="tour" aria-label="体验功能">
     <div class="tourMenu">
       <button aria-pressed="true" data-demo="cards"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg><b>酒馆图鉴</b><span>查看黑暗之赐的适用回合与随从，区分大小时空酒馆和饰品。</span></button>
@@ -52,17 +53,44 @@
     <div class="demo">
       <div class="demoTop"><div id="demoChoices"></div><a id="demoLink" href="#library">打开图鉴 ›</a></div>
       <div id="demoBody" aria-live="polite"></div>
+      <div id="exampleTip"></div>
     </div>
   </section>
+  <div id="featureNotes"></div>
   <section class="screens">
-    <h2>桌面端实机截图 <small>开发版 · 点击放大</small></h2>
+    <h2>桌面端实机截图 <small>开发版 · 点击放大查看操作细节</small></h2>
     <div id="shots">
       <button><img loading="lazy" src="shots/overlay.webp" alt="战绩、预测与上次交战阵容">对局悬浮窗</button>
       <button><img loading="lazy" src="shots/recruit.webp" alt="购买、打出和施法记录">准备阶段</button>
       <button><img loading="lazy" src="shots/chain.webp" alt="法术目标与连锁增益">效果追溯</button>
       <button><img loading="lazy" src="shots/combat.webp" alt="攻击、死亡与召唤时间轴">战斗时间轴</button>
     </div>
-    <dialog id="zoom" aria-label="实机截图"><div><button aria-label="上一张">‹</button><b></b><button aria-label="下一张">›</button><button aria-label="关闭">×</button></div><img alt=""></dialog>
+    <p class="releaseNote">上方下载的 v0.1.0 提供悬浮图鉴。对局预测、详细复盘和观战交流需要对应的开发版。</p>
+    <details class="setup"><summary>怎样追踪关键随从，保存成一套阵容？</summary>
+      <ol><li>开发版中，在图鉴右键选择「追踪随从」，也可以用 <kbd>Alt</kbd> + 左键标记。设置里可改用 Ctrl、Shift 或关闭快捷键。</li>
+      <li>打开控制中心的「套路」，确认已选随从，填写名称和评分后保存。</li>
+      <li>选用这套阵容后，普通商店刷出目标随从时，对应位置会高亮。右键追踪栏里的头像可取消追踪。</li></ol>
+    </details>
+    <details class="setup"><summary>怎样理解胜率预测和对手阵容？</summary>
+      <p>头像旁的阵容来自你与对手上一次交战的开场快照。对方后来在酒馆里换了什么牌，要等再次交战才能看到。</p>
+      <p>胜、平、负是按本轮开战信息反复模拟得到的比例。出局概率只看会被淘汰的结果。手牌、随机奖励或触发条件记录不全时，估计值可能偏离实战。</p>
+    </details>
+    <dialog id="zoom" aria-label="实机截图"><div><button aria-label="上一张">‹</button><b></b><button aria-label="下一张">›</button><button aria-label="关闭">×</button></div><img alt=""><p></p></dialog>
+  </section>
+  <section class="watchGuide">
+    <div><h2>和好友一起看这局 <small>观战测试版</small></h2>
+      <p>在炉石里观战好友，插件会把能看到的回合、出牌和阵容单独保存在「历史战绩 → 观战记录」。中途退出也能回看，不计入个人战绩，不上传云端。</p>
+      <details class="setup"><summary>两个人怎么连上？</summary>
+        <ol><li>双方运行观战测试版。被观战者点右上角「观战交流」，填写昵称，创建本局邀请。</li>
+        <li>把 12 位邀请码发给好友。好友在炉石中开始观战后，展开「观战 · 玩家名」，填入昵称和邀请码。</li>
+        <li>按回车发文字，或点「点选画面批注」再点游戏画面。右键或 Esc 取消。房主退出，交流结束。</li></ol>
+      </details>
+    </div>
+    <div class="watchSample"><div><strong>观战交流</strong><small>交互示例</small><button id="quietAll" aria-pressed="false">全部屏蔽</button></div>
+      <div style="--ink:#8dd7ff"><b>● 小蓝</b><span>留这张，等三连</span><button aria-pressed="false">屏蔽</button></div>
+      <div style="--ink:#a4e5ac"><b>● 阿青</b><span>注意站位！</span><button aria-pressed="false">屏蔽</button></div>
+      <small>试试单独屏蔽或全部屏蔽。名单只显示已加入交流的昵称，每人一种颜色，含房主最多 8 人。</small>
+    </div>
   </section>
   <details class="setup"><summary>如何使用桌面悬浮图鉴？</summary>
     <ol><li>解压下载的 ZIP，双击 <b>LuguanWang.exe</b>，无需另装 .NET。</li>
