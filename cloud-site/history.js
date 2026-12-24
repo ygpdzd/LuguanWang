@@ -166,7 +166,7 @@ function renderRounds(g){
     $("round").querySelectorAll(".unit").forEach(b=>b.onclick=()=>b.closest(".team").querySelector(".notes").textContent=b.title);
     $("prep").onclick=()=>timeline(t,false,g.localPlayerId);
     $("fight").onclick=()=>timeline(t,true,g.localPlayerId);
-    $("prep").click();
+    shareTeam(g,t,team[2]);$("prep").click();
   }
   buttons.forEach((b,i)=>b.onclick=()=>select(i));
   select(turns.length-1);

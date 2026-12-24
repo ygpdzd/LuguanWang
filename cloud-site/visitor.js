@@ -7,7 +7,7 @@ async function loadCommunity() {
     const {data, error} = await db.from("visitor_stats")
       .select("duos,place,samples,last_turn").abortSignal(AbortSignal.timeout(10000));
     if (error) throw error;
-    function render(duos) {
+    function render(duos) { showRanks(duos);
       $("solo").setAttribute("aria-pressed", String(!duos));
       $("duo").setAttribute("aria-pressed", String(duos));
       const counts = Array(duos ? 4 : 8).fill(0);

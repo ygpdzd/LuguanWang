@@ -68,7 +68,7 @@ function drawInsights(box,rows){
   panel.innerHTML='<div class="bar"><h2>最近 '+recent.length+' 局名次</h2><small>从左到右 · 点击复盘</small></div><div class="spark">'+recent.map(g=>
     '<button aria-label="'+esc(title(g.hero))+' 第'+g.place+'名" style="height:'+(22+(Math.max(view.mode?4:8,g.place)-g.place)*(view.mode?16:7))+'px" class="'+(g.place===1?"champ":"")+'">'+g.place+'</button>').join("")+'</div>';
   panel.querySelectorAll("button").forEach((b,i)=>b.onclick=()=>openGame(recent[i],scrollY));
-  box.querySelector(".columns").before(panel);
+  ratingPlot(panel,rows);box.querySelector(".columns").before(panel);
   const list=document.createElement("section");
   list.innerHTML='<div class="bar"><h2>常用英雄</h2><select aria-label="英雄排序"><option>出场次数</option><option>平均名次</option><option>吃鸡次数</option></select></div><div></div>';
   const select=list.querySelector("select");
