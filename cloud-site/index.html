@@ -15,8 +15,9 @@
 <b>炉管王</b>
 <span>云端战绩</span>
 </div>
-<button id="logout" hidden>退出</button>
+<div><button id="browse">酒馆图鉴</button> <button id="logout" hidden>退出</button></div>
 </header>
+<div id="home">
 <div id="welcome">
 <section id="auth" class="card">
 <h1>登录云端战绩</h1>
@@ -38,6 +39,13 @@
 <small>仅统计已结算的云端战绩。同一局有多位玩家上传时，分别计入。</small>
 </section>
 </div>
+<section id="featured" hidden><div class="bar"><h2>英雄与技能</h2><button class="push" id="allHeroes">查看图鉴 ›</button></div><div class="tiles"></div></section>
+</div>
+<section id="library" hidden>
+<div class="bar"><h1>酒馆图鉴</h1><button id="heroes">英雄</button><button id="minions">随从</button><button id="favorites">收藏</button></div>
+<div class="bar"><input id="lookup" type="search" placeholder="搜索名称、种族、技能或效果" aria-label="搜索图鉴"><select id="tierFilter" aria-label="酒馆等级"></select><span id="found" class="muted"></span></div>
+<div class="tiles"></div><button id="more">加载更多</button>
+</section>
 <section id="reset" class="card" hidden>
 <h1>设置新密码</h1>
 <input id="newPassword" type="password" autocomplete="new-password" aria-label="新密码" placeholder="新密码（至少 6 位）">
@@ -59,11 +67,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
 </script>
 
+<script src="catalog.js"></script>
 <script src="history.js?v=3">
 </script>
 <script src="visitor.js?v=1"></script>
 <script src="app.js?v=4">
 </script>
+<script src="library.js"></script>
 </body>
 </html>
 

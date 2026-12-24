@@ -11,7 +11,8 @@ $html = Get-Content (Join-Path $source 'index.html') -Raw -Encoding UTF8
 $html = $html.Replace('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2','supabase.js')
 Copy-Item (Join-Path $sdk 'dist/umd/supabase.js') $dist
 Copy-Item (Join-Path $sdk 'LICENSE') (Join-Path $dist 'supabase-license.txt')
-foreach ($file in 'supabase.js','style.css','app.js','history.js','names.js','visitor.js') {
+Copy-Item (Join-Path $source 'thumbs') $dist -Recurse
+foreach ($file in 'supabase.js','style.css','app.js','history.js','names.js','visitor.js','catalog.js','library.js') {
     $path = if ($file -eq 'supabase.js') { Join-Path $dist $file } else { Join-Path $source $file }
     $version = (Get-FileHash $path).Hash.Substring(0,12)
     $html = $html -replace ([regex]::Escape($file)+'(\?v=\d+)?'), ("$file" + '?v=' + $version)

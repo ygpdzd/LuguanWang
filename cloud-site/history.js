@@ -14,9 +14,18 @@ const signed = n => n == null ? "—" : (n > 0 ? "+" : "") + n;
 const tone = n => n > 0 ? "win" : n < 0 ? "loss" : "";
 const dateText = g => new Date(g.started_at).toLocaleString("zh-CN",{hour12:false});
 const delta = g => g.change ?? (g.after != null && g.before != null ? g.after-g.before : null);
-const portrait = id => /^[\w-]+$/.test(id||"") ?
-  '<img loading="lazy" referrerpolicy="no-referrer" alt="" src="https://art.hearthstonejson.com/v1/orig/'+id+'.png">' : "";
-document.addEventListener("error",e=>{if(e.target.tagName==="IMG")e.target.remove()},true);
+function portrait(id){
+  if(!/^[\w-]+$/.test(id||""))return "";
+  const key=artIndex[id] || artIndex[String(id).replace(/_SKIN_\w+$|_G$/i,"")];
+  const src=Number.isInteger(key) ? "thumbs/"+key+".webp" : "https://art.hearthstonejson.com/v1/orig/"+id+".png";
+  return '<img loading="lazy" referrerpolicy="no-referrer" alt="" src="'+src+'">';
+}
+document.addEventListener("error",e=>{
+  if(e.target.tagName==="IMG"){
+    const badge=document.createElement("i");
+    badge.className="missing";badge.textContent="✦";e.target.replaceWith(badge);
+  }
+},true);
 function clearHistory(){
   try{sessionStorage.removeItem("history:"+view.user)}catch{}
   view.seq++; view.details.clear(); view.rows=[]; view.user=null; view.mode=null; view.page=0;
@@ -84,6 +93,7 @@ function renderList(){
       '<span>'+esc(title(g.hero))+'<small>'+dateText(g)+' · '+g.turns+' 回合 · 酒馆 '+g.tier+' 级</small></span>'+
       '<span class="push '+tone(delta(g))+'">'+esc(signed(delta(g)))+'<small>'+esc(g.after??"")+'</small></span>›</button>').join("")||"暂无战绩")+
     '</section><aside><h2>名次分布</h2>'+counts.map((v,i)=>'<div class="dist">#'+(i+1)+'<meter min="0" max="'+Math.max(1,...counts)+'" value="'+v+'"></meter>'+v+'</div>').join("")+'</aside></div>';
+  drawInsights(box,rows);
   box.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{view.mode=!!Number(b.dataset.mode);view.page=0;renderList()});
   box.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>openGame(rows.find(g=>g.id===b.dataset.id),scrollY));
   if(pages>1){
