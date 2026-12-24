@@ -69,7 +69,7 @@ function chooseShelf(k){
   race.value="";drawBook();
 }
 async function browse(){
-  if(!$("library").hidden){switchPage();return}
+  $("landing").hidden=true;
   $("library").hidden=false;
   $("home").hidden=$("auth").hidden=$("app").hidden=true;
   $("browse").textContent="返回 ›";
@@ -78,8 +78,21 @@ async function browse(){
   try{await getBook();drawBook()}catch{grid.innerHTML='<button id="retryBook">重新加载</button>';$("retryBook").onclick=()=>{$("library").hidden=true;browse()}}
 }
 chooseShelf(category);
-$("browse").onclick=browse;
-$("allHeroes").onclick=()=>{lookup.value="";chooseShelf("heroes");browse()};
+let libraryOrigin="#start";
+for(const a of document.querySelectorAll('#landing a[href="#library"]'))a.onclick=()=>{libraryOrigin="#start"};
+$("browse").onclick=()=>{
+  if(location.hash==="#library"){location.hash=libraryOrigin;return}
+  libraryOrigin=location.hash||"#start";location.hash="#library";
+};
+document.querySelectorAll(".previewModes button").forEach((button,index)=>button.onclick=()=>{
+  for(const b of button.parentElement.children)b.setAttribute("aria-pressed",String(b===button));
+  for(const card of document.querySelectorAll(".hand button")){
+    const img=card.querySelector("img");
+    img.src=img.src.replace(/g?\.webp$/,index?"g.webp":".webp");
+    card.classList.toggle("gold",!!index);
+  }
+});
+$("allHeroes").onclick=()=>{lookup.value="";chooseShelf("heroes");$("browse").click()};
 for(const b of document.querySelectorAll("[data-shelf]"))b.onclick=()=>{lookup.value="";chooseShelf(b.dataset.shelf)};
 $("clearBook").onclick=()=>{lookup.value=$("playMode").value="";chooseShelf("minions")};
 lookup.oninput=()=>{limit=24;drawBook()};

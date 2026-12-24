@@ -5,22 +5,57 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <link rel="preconnect" href="https://ewisgoljkhesdianufvl.supabase.co">
-<title>炉管王 · 云端战绩</title>
+<title>炉管王 · 酒馆战棋助手</title>
 <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <main class="shell">
 <header>
 <div>
-<b>炉管王</b>
-<span>云端战绩</span>
+<a class="brand" href="#start"><b>炉管王</b></a>
+<span>酒馆战棋助手</span>
 </div>
 <div id="pages" role="navigation" aria-label="战绩导航" hidden>
+<a href="#start" id="startLink">首页</a>
 <a href="#community" id="publicLink">社区数据</a>
 <a href="#history" id="privateLink">我的历史战绩</a>
 </div>
 <div><button hidden id="browse">酒馆图鉴</button> <button id="logout" hidden>退出</button></div>
 </header>
+<section id="landing" hidden>
+  <div class="intro">
+    <div class="pitch">
+      <div class="kicker">✦　酒馆战棋助手</div>
+      <h1>炉管王</h1>
+      <p>对局中随手查牌，结束后按回合复盘。</p>
+      <div class="actions">
+        <a class="download" href="https://github.com/ygpdzd/LuguanWang/releases/download/v0.1.0/LuguanWang-v0.1.0-win-x64.zip">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载 Windows 版</a>
+        <a href="#library">在线查牌　›</a>
+      </div>
+      <small>Windows 10 / 11 · x64　 <a href="https://github.com/ygpdzd/LuguanWang/releases/tag/v0.1.0">v0.1.0</a> · ZIP 64 MB</small>
+    </div>
+    <div class="showcase">
+      <div class="hand" aria-label="卡牌预览">
+        <button data-open="BG32_821" aria-label="邪火咒龙"><img alt="" loading="lazy" src="prints/120299.webp"></button>
+        <button data-open="BG35_883" aria-label="巴琳达·斯通赫尔斯"><img alt="" loading="lazy" src="prints/130298.webp"></button>
+        <button data-open="BGS_018" aria-label="巨狼戈德林"><img alt="" loading="lazy" src="prints/59955.webp"></button>
+      </div>
+      <div class="previewModes"><button aria-pressed="true">普通</button><button aria-pressed="false">金色</button></div>
+    </div>
+  </div>
+  <div class="gateways">
+    <a href="#library"><i class="bookIcon"><img loading="lazy" src="prints/96758.webp" alt=""><img loading="lazy" src="prints/132207.webp" alt=""></i><strong>酒馆图鉴</strong><span>筛选星级与种族，对照普通和金色效果。</span></a>
+    <a href="#community"><i class="barsIcon"><u></u><u></u><u></u><u></u><u></u></i><strong>社区数据</strong><span>按单打、双打查看英雄、阵容与种族胜率。</span></a>
+    <a href="#history"><i class="roundIcon"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 19a18 18 0 1 1 1 14M6 8v12h12M24 14v11l8 5"/></svg></i><strong>我的历史战绩</strong><span>登录查看已同步的战队、回合事件与积分走势。</span></a>
+  </div>
+  <details class="setup"><summary>如何使用桌面悬浮图鉴？</summary>
+    <ol><li>解压下载的 ZIP，双击 <b>LuguanWang.exe</b>，无需另装 .NET。</li>
+    <li>启动炉石传说，用 <kbd>F3</kbd> 开关图鉴，<kbd>F4</kbd> 切换鼠标交互，<kbd>F8</kbd> 隐藏悬浮层。</li>
+    <li>在系统托盘打开设置或退出。首次查看卡牌时会按需下载图片。</li></ol>
+  </details>
+  <footer>炉管王　·　GPL v3 <a href="https://github.com/ygpdzd/LuguanWang">GitHub ↗</a></footer>
+</section>
 <section id="auth" class="card" hidden>
 <h1>登录云端战绩</h1>
 <input id="email" type="email" autocomplete="username" aria-label="邮箱" placeholder="邮箱">
@@ -79,7 +114,10 @@
 </script>
 <script src="library.js"></script>
 <script>
-if (window.communityStart) switchPage();
+if (!/type=recovery|reset|error=/.test(location.hash) && !new URLSearchParams(location.search).has("code")) {
+  window.addEventListener("hashchange",switchPage);
+  if (["","#start","#community","#library"].includes(location.hash)) switchPage();
+}
 </script>
 </body>
 </html>

@@ -17,11 +17,12 @@ for (const file of ["supabase.js", "style.css", "app.js", "history.js", "names.j
 // Start the two public reads before parsing the page. Neither depends on a session.
 html = html.replace("<head>", `<head>
 <script>
-if ((!location.hash || location.hash==="#community") && !new URLSearchParams(location.search).has("code")) {
+window.startCommunity = () => {
   const read = key => fetch("/api/"+key,{cache:"no-store",signal:AbortSignal.timeout(14000)})
     .then(r=>r.ok?r.json():null).catch(()=>null);
   window.communityStart={overview:read("overview"),rankings:read("rankings")};
-}
+};
+if (location.hash==="#community" && !new URLSearchParams(location.search).has("code")) window.startCommunity();
 </script>`);
 // Deliver the small community UI with the document. Defer authentication until parsing finishes.
 html = html.replace(/<link rel="stylesheet" href="style\.css[^"]*">/,()=>"<style>"+readFileSync("style.css","utf8")+"</style>")

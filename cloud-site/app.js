@@ -4,20 +4,27 @@ const $=id=>document.getElementById(id);function msg(s){$("message").textContent
 function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]))}
 let account=null;
 function switchPage(){
-  const personal=location.hash==="#history";
+  const personal=location.hash==="#history", library=location.hash==="#library", community=location.hash==="#community";
+  const landing=!personal&&!community&&!library;
+  $("landing").hidden=!landing;
+  $("reset").hidden=true;
   $("pages").hidden=$("browse").hidden=false;
   $("logout").hidden=!account;
   $("library").hidden=true;
   $("browse").textContent="酒馆图鉴";
-  $("home").hidden=personal;
+  $("home").hidden=!community;
   $("auth").hidden=!personal||!!account;
   $("app").hidden=!personal||!account;
-  for(const link of [$("publicLink"),$("privateLink")]){
-    if(link.id===(personal?"privateLink":"publicLink"))link.setAttribute("aria-current","page");
+  for(const link of [$("startLink"),$("publicLink"),$("privateLink")]){
+    if(link.hash===location.hash || (landing&&link.id==="startLink"))link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
   }
-  document.title=(personal?"我的历史战绩":"社区数据")+" · 炉管王";
-  if(!personal && $("overview").hidden)loadCommunity();
+  document.title=landing?"炉管王 · 酒馆战棋助手":(personal?"我的历史战绩":library?"酒馆图鉴":"社区数据")+" · 炉管王";
+  if(community && $("overview").hidden){
+    if(!window.communityStart)window.startCommunity?.();
+    loadCommunity();
+  }
+  if(library)browse();
   if(personal && account && view.user!==account.id){
     $("account").textContent=account.email;
     games(account.id);
@@ -26,7 +33,9 @@ function switchPage(){
 }
 async function show(){
   account=(await db.auth.getSession()).data.session?.user||null;
-  if(window.communityStart && (!location.hash || location.hash==="#community") && !$("overview").hidden){
+  if((!$("landing").hidden && ["","#start"].includes(location.hash)) ||
+     (!$("library").hidden && location.hash==="#library") ||
+     (!$("home").hidden && location.hash==="#community")){
     $("logout").hidden=!account;
     return;
   }
@@ -43,8 +52,6 @@ async function recoverySession(){
   }catch(e){$("resetMessage").textContent="重置链接已失效，请重新发送邮件";return false}
 }
 async function start(){initClient();if(location.hash.includes("error=")){history.replaceState(null,"",location.pathname+"#history");msg("邮件链接失效，请重新申请")}if(location.hash.includes("type=recovery")||location.hash.includes("reset")||location.search.includes("code=")){ $("home").hidden=true;$("browse").hidden=true;$("reset").hidden=false;const ok=await recoverySession();history.replaceState(null,"",location.pathname);$("savePassword").disabled=!ok;if(!ok)$("resetMessage").textContent="重置链接失效，请重新申请";return }
-  window.addEventListener("hashchange",switchPage);
-  $("pages").onclick=e=>{if(e.target.hash===location.hash)switchPage()};
   await show();
   db.auth.onAuthStateChange((event,session)=>{
     if(event==="SIGNED_OUT" || (event==="SIGNED_IN" && account?.id!==session?.user.id)){
