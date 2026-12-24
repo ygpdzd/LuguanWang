@@ -33,7 +33,7 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载 Windows 版</a>
         <a href="#library">在线查牌　›</a>
       </div>
-      <small>Windows 10 / 11 · x64　 <a href="https://github.com/ygpdzd/LuguanWang/releases/tag/v0.1.0">v0.1.0</a> · ZIP 64 MB</small>
+      <small>Windows 10 / 11 · x64　 <a href="https://github.com/ygpdzd/LuguanWang/releases/tag/v0.1.0">v0.1.0</a> · 悬浮图鉴 · ZIP 64 MB</small>
     </div>
     <div class="showcase">
       <div class="hand" aria-label="卡牌预览">
@@ -41,14 +41,19 @@
         <button data-open="BG35_883" aria-label="巴琳达·斯通赫尔斯"><img alt="" loading="lazy" src="prints/130298.webp"></button>
         <button data-open="BGS_018" aria-label="巨狼戈德林"><img alt="" loading="lazy" src="prints/59955.webp"></button>
       </div>
-      <div class="previewModes"><button aria-pressed="true">普通</button><button aria-pressed="false">金色</button></div>
     </div>
   </div>
-  <div class="gateways">
-    <a href="#library"><i class="bookIcon"><img loading="lazy" src="prints/96758.webp" alt=""><img loading="lazy" src="prints/132207.webp" alt=""></i><strong>酒馆图鉴</strong><span>筛选星级与种族，对照普通和金色效果。</span></a>
-    <a href="#community"><i class="barsIcon"><u></u><u></u><u></u><u></u><u></u></i><strong>社区数据</strong><span>按单打、双打查看英雄、阵容与种族胜率。</span></a>
-    <a href="#history"><i class="roundIcon"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 19a18 18 0 1 1 1 14M6 8v12h12M24 14v11l8 5"/></svg></i><strong>我的历史战绩</strong><span>登录查看已同步的战队、回合事件与积分走势。</span></a>
-  </div>
+  <section class="tour" aria-label="体验功能">
+    <div class="tourMenu">
+      <button aria-pressed="true" data-demo="cards"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg><b>酒馆图鉴</b><span>按种族、星级查牌，点开查看关联随从和召唤物，收藏常用卡。</span></button>
+      <button aria-pressed="false" data-demo="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10h5v10m0 0V4h6v16m0 0V8h5v12M2 20h20"/></svg><b>社区数据</b><span>分单打和双打，对比英雄、种族和阵容胜率，查看热门随从的选取率。</span></button>
+      <button aria-pressed="false" data-demo="replay"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6m2-2 6 4-6 4Z"/></svg><b>战绩复盘</b><span>登录后查看已同步的对局，逐回合对照双方阵容、伤害与触发事件。</span></button>
+    </div>
+    <div class="demo">
+      <div class="demoTop"><div id="demoChoices"></div><a id="demoLink" href="#library">打开图鉴 ›</a></div>
+      <div id="demoBody" aria-live="polite"></div>
+    </div>
+  </section>
   <details class="setup"><summary>如何使用桌面悬浮图鉴？</summary>
     <ol><li>解压下载的 ZIP，双击 <b>LuguanWang.exe</b>，无需另装 .NET。</li>
     <li>启动炉石传说，用 <kbd>F3</kbd> 开关图鉴，<kbd>F4</kbd> 切换鼠标交互，<kbd>F8</kbd> 隐藏悬浮层。</li>

@@ -84,14 +84,86 @@ $("browse").onclick=()=>{
   if(location.hash==="#library"){location.hash=libraryOrigin;return}
   libraryOrigin=location.hash||"#start";location.hash="#library";
 };
-document.querySelectorAll(".previewModes button").forEach((button,index)=>button.onclick=()=>{
-  for(const b of button.parentElement.children)b.setAttribute("aria-pressed",String(b===button));
-  for(const card of document.querySelectorAll(".hand button")){
-    const img=card.querySelector("img");
-    img.src=img.src.replace(/g?\.webp$/,index?"g.webp":".webp");
-    card.classList.toggle("gold",!!index);
+// Homepage previews share the library dialog and the public ranking request.
+{
+  const groups={
+    Beast:["BG_CFM_315","BG26_800","BG37_322","BGS_078"],
+    Mech:["BG29_611","BG26_146","BG26_147","BGS_071"],
+    Dragon:["BG28_590","BG24_500","BG33_924","BGS_041"]
+  };
+  const rounds=[
+    [-5,groups.Mech.slice(0,3),groups.Beast.slice(0,3),"对手的机械占住了场面"],
+    [0,groups.Dragon,[...groups.Beast],"加入巨大的金刚鹦鹉，双方同归于尽"],
+    [9,groups.Mech,["BGS_078","BG26_800","BG37_322","BGS_018"],"金刚鹦鹉触发巨狼戈德林的亡语，强化野兽"]
+  ];
+  const demos={
+    cards:[Object.keys(groups).map(tribe),"#library","打开图鉴"],
+    stats:[["单打","双打"],"#community","完整排行"],
+    replay:[["第 8 回合","第 9 回合","第 10 回合"],"#history","我的战绩"]
+  };
+  const choices=$("demoChoices"),body=$("demoBody"),link=$("demoLink");
+  const namesById=new Map(catalog.map(c=>[c[0],c[1]]));
+  namesById.set("BGS_078","巨大的金刚鹦鹉");
+  namesById.set("BG26_147","手风琴机器人");
+  const card=(id,full)=>'<button data-open="'+esc(id)+'" aria-label="查看'+esc(namesById.get(id)||"卡牌")+'">'+
+    (full?'<img loading="lazy" src="prints/'+artIndex[id]+'.webp" alt="">':portrait(id))+'</button>';
+  let revision=0;
+  async function preview(key,i){
+    const token=++revision;
+    [...choices.children].forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
+    link.onclick=null;
+    if(key==="cards"){
+      const kind=Object.keys(groups)[i];
+      body.innerHTML='<div class="sampleCards">'+groups[kind].map(id=>card(id,true)).join("")+'</div><small>点击卡牌查看效果和关联卡</small>';
+      link.onclick=()=>{
+        libraryOrigin="#start";lookup.value=$("playMode").value="";
+        chooseShelf("minions");race.value=kind;
+      };
+    }else if(key==="replay"){
+      const [damage,enemy,own,note]=rounds[i];
+      const line=(side,ids)=>'<div class="sampleBoard">'+side+'<div>'+ids.map(id=>card(id,false)).join("")+'</div></div>';
+      body.innerHTML='<div class="sampleResult"><small>示例对局</small><b class="'+tone(damage)+'">'+
+        (damage>0?"胜利 · 造成 "+damage+" 点伤害":damage<0?"失败 · 受到 "+(-damage)+" 点伤害":"平局 · 无伤害")+'</b></div>'+
+        line("对手",enemy)+line("我方",own)+'<small>'+note+'</small>';
+    }else{
+      body.textContent="正在读取英雄排行…";
+      if(!rankings&&!window.communityStart)window.startCommunity?.();
+      const request=rankings??=fetchRanks();
+      try{
+        const {rows}=await request;
+        if(token!==revision)return;
+        const rate=r=>r.top_half/r.samples;
+        const best=rows.filter(r=>r.kind==="hero"&&r.duos===!!i&&r.samples>=2)
+          .sort((a,b)=>rate(b)-rate(a)||b.samples-a.samples).slice(0,4);
+        if(best.some(r=>!namesById.has(baseId(r.label))))await loadNames();
+        if(token!==revision)return;
+        body.innerHTML='<small>近 30 天 · 英雄'+(i?"前二":"前四")+'率 · 至少 2 局</small>'+
+          (best.map(r=>{
+            const id=baseId(r.label),pct=(100*rate(r)).toFixed(1);
+            return '<button class="sampleRank" data-open="'+esc(id)+'">'+portrait(id)+'<span>'+esc(namesById.get(id)||title(id))+
+              '</span><small>'+Number(r.samples)+' 局</small><i><u style="width:'+pct+'%"></u></i><b>'+pct+'%</b></button>';
+          }).join("")||'<p>暂无符合条件的英雄</p>');
+      }catch{
+        if(rankings===request)rankings=null;
+        if(token===revision){
+          body.innerHTML='<button>排行加载失败，点击重试</button>';
+          body.firstChild.onclick=()=>preview(key,i);
+        }
+      }
+    }
   }
-});
+  const menu=document.querySelectorAll("[data-demo]");
+  for(const button of menu)button.onclick=()=>{
+    for(const b of menu)b.setAttribute("aria-pressed",String(b===button));
+    const key=button.dataset.demo,[labels,href,label]=demos[key];
+    link.href=href;link.textContent=label+" ›";
+    choices.replaceChildren(...labels.map((name,i)=>{
+      const b=document.createElement("button");b.textContent=name;b.onclick=()=>preview(key,i);return b;
+    }));
+    preview(key,key==="replay"?2:0);
+  };
+  menu[0].click();
+}
 $("allHeroes").onclick=()=>{lookup.value="";chooseShelf("heroes");$("browse").click()};
 for(const b of document.querySelectorAll("[data-shelf]"))b.onclick=()=>{lookup.value="";chooseShelf(b.dataset.shelf)};
 $("clearBook").onclick=()=>{lookup.value=$("playMode").value="";chooseShelf("minions")};
