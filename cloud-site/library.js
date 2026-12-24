@@ -29,11 +29,11 @@ function drawBook(){
 }
 function browse(){
   const open=$("library").hidden;
-  $("library").hidden=!open;
-  $("home").hidden=open||!!view.user;
-  $("app").hidden=open||!view.user;
-  $("browse").textContent=open?"返回 ›":"酒馆图鉴";
-  if(open)drawBook();
+  if(!open){switchPage();return}
+  $("library").hidden=false;
+  $("home").hidden=$("auth").hidden=$("app").hidden=true;
+  $("browse").textContent="返回 ›";
+  drawBook();
   scrollTo(0,0);
 }
 $("browse").onclick=browse;

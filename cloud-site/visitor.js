@@ -1,5 +1,5 @@
 async function loadCommunity() {
-  const panel = $("community"), box = $("summary");
+  const panel = $("overview"), box = $("summary");
   panel.hidden = false;
   box.textContent = "正在读取统计…";
   $("solo").disabled = $("duo").disabled = true;

@@ -15,11 +15,13 @@
 <b>炉管王</b>
 <span>云端战绩</span>
 </div>
-<div><button id="browse">酒馆图鉴</button> <button id="logout" hidden>退出</button></div>
+<div id="pages" role="navigation" aria-label="战绩导航" hidden>
+<a href="#community" id="publicLink">社区数据</a>
+<a href="#history" id="privateLink">我的历史战绩</a>
+</div>
+<div><button hidden id="browse">酒馆图鉴</button> <button id="logout" hidden>退出</button></div>
 </header>
-<div id="home">
-<div id="welcome">
-<section id="auth" class="card">
+<section id="auth" class="card" hidden>
 <h1>登录云端战绩</h1>
 <input id="email" type="email" autocomplete="username" aria-label="邮箱" placeholder="邮箱">
 <input id="password" type="password" autocomplete="current-password" aria-label="密码" placeholder="密码">
@@ -31,15 +33,15 @@
 <p id="message">
 </p>
 </section>
-<section id="community" hidden aria-label="社区战绩">
-<div class="bar"><h2>社区战绩</h2><span class="muted">近 30 天</span>
+<div id="home" hidden>
+<section id="overview" hidden aria-label="社区数据">
+<div class="bar"><h1>社区数据</h1><span class="muted">近 30 天</span>
 <div class="push"><button id="solo" aria-pressed="true">单打</button>
 <button id="duo" aria-pressed="false">双打</button></div></div>
 <div id="summary" aria-live="polite">正在读取统计…</div>
 <small>仅统计已结算的云端战绩。同一局有多位玩家上传时，分别计入。</small>
 </section>
-</div>
-<section id="ranks" hidden></section><section id="featured" hidden><div class="bar"><h2>英雄与技能</h2><button class="push" id="allHeroes">查看图鉴 ›</button></div><div class="tiles"></div></section>
+<section id="ranks" hidden></section><section id="featured"><div class="bar"><h2>英雄与技能</h2><button class="push" id="allHeroes">查看图鉴 ›</button></div><div class="tiles"></div></section>
 </div>
 <section id="library" hidden>
 <div class="bar"><h1>酒馆图鉴</h1><button id="heroes">英雄</button><button id="minions">随从</button><button id="favorites">收藏</button></div>

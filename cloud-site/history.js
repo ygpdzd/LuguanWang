@@ -83,7 +83,7 @@ function renderList(){
   const metrics=[["总对局",n],["平均名次",n?(rows.reduce((a,g)=>a+g.place,0)/n).toFixed(2):"—"],
     ["第一名",rows.filter(g=>g.place===1).length],["最晚回合",rows.reduce((a,g)=>Math.max(a,g.turns),0)||"—"]];
   const counts=Array.from({length:Math.max(view.mode?4:8,...rows.map(g=>g.place))},(_,i)=>rows.filter(g=>g.place===i+1).length);
-  box.innerHTML='<div class="bar"><h1>历史战绩</h1>'+[false,true].map(m=>
+  box.innerHTML='<div class="bar"><h1>我的历史战绩</h1>'+[false,true].map(m=>
     '<button data-mode="'+Number(m)+'" class="'+(view.mode===m?"active":"ghost")+'">'+(m?"双打":"单打")+'　'+view.rows.filter(g=>g.duos===m).length+'</button>').join("")+
     '<span class="push">当前分数　<b>'+esc(rows.find(g=>g.after!=null)?.after??"—")+'</b></span></div>'+
     '<div class="metrics">'+metrics.map(([k,v])=>'<div>'+k+'<strong>'+v+'</strong></div>').join("")+'</div>'+

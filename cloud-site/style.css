@@ -23,13 +23,11 @@ details{border-left:1px solid #414752;padding:8px 0 8px 18px;margin-left:7px}sum
 @media(max-width:650px){.shell{padding:15px 10px}.rounds{display:block}nav{display:flex;position:static;gap:5px;margin-bottom:10px}nav button{min-width:150px}.metrics{grid-template-columns:1fr 1fr}.match{padding:10px;gap:7px}.match img{width:32px;height:32px}.bar{gap:6px}.bar button{padding:9px}.metrics>div{padding:12px}.team{padding:8px}.bar h1{font-size:17px}summary b{margin:0 6px}}
 
 [hidden]{display:none!important}
-#welcome{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,360px);gap:5%;align-items:start;margin:7vh auto;max-width:1020px}
-#auth{grid-column:2;grid-row:1;width:100%;margin:0;justify-self:center}
-#community{grid-column:1;grid-row:1;font-variant-numeric:tabular-nums}
-#community .bar{margin-top:0}
-#community [aria-pressed=true]{color:var(--gold);background:#c6a77234}
-#community .metrics{margin-bottom:26px}
-#community small{margin-top:20px;line-height:1.7}
+#overview{font-variant-numeric:tabular-nums}
+#overview .bar{margin-top:0}
+#overview [aria-pressed=true]{color:var(--gold);background:#c6a77234}
+#overview .metrics{margin-bottom:26px}
+#overview small{margin-top:20px;line-height:1.7}
 .rank-row{display:grid;grid-template-columns:26px 1fr minmax(52px,auto) 56px;text-align:right;align-items:center;gap:8px;margin:12px 0}
 .rank-row span:first-child{text-align:left}
 .rank-row span:last-child{color:var(--dim)}
@@ -37,7 +35,6 @@ details{border-left:1px solid #414752;padding:8px 0 8px 18px;margin-left:7px}sum
 .rank-row i{display:block;background:#899eb7}
 .rank-row:first-of-type i{background:var(--gold)}
 #summary h2+.rank-row i{background:var(--gold)}
-@media(max-width:960px){#welcome{display:flex;flex-direction:column;align-items:center;gap:28px;margin:24px auto}#community{width:100%;max-width:640px}}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}
 .tiles article{display:flex;position:relative;gap:14px;background:var(--panel);border-radius:12px;padding:16px;align-items:flex-start}
 .tiles article>img,.tiles article>.missing{width:76px;height:88px;border-radius:38px;flex:none}
@@ -68,3 +65,20 @@ select,#lookup{background:#222935;color:#ebeff6;min-width:0;border:1px solid #41
 .plot button{position:absolute;transform:translate(-50%,-50%);width:11px;height:11px;border-radius:50%;padding:0;background:#141b24;border:2px solid var(--gold)}
 .plot button.picked{background:var(--gold);box-shadow:0 0 0 5px #e4c38c30}
 @media(max-width:600px){.entry{grid-template-columns:16px 54px 1fr auto;gap:5px;padding:9px 4px;font-size:12px}.entry img{width:30px;height:30px}.entry small{font-size:11px}#ranks .bar button{padding:7px}}
+header{gap:14px;flex-wrap:wrap}
+#pages{display:flex;gap:6px;padding:4px;background:#191e27;border-radius:12px}
+#pages a{padding:10px 20px;border-radius:8px;color:#bec7d5;text-decoration:none;font-weight:600}
+#pages a[aria-current]{color:var(--gold);background:#c6a77224}
+#pages a:hover{color:white}
+#home{max-width:1020px;margin:32px auto}
+#auth{margin:7vh auto}
+#auth input{font-size:16px}
+#overview .metrics strong{font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+ #pages{order:3;width:100%}
+ #pages a{flex:1;text-align:center;padding:10px 0}
+ header span{display:none}
+ #home{margin:20px auto}
+ #overview h1{font-size:18px}
+ #overview button{padding:8px 12px}
+}
