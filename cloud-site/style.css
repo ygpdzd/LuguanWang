@@ -246,7 +246,8 @@ kbd{background:#292d39;padding:3px 6px;border-radius:4px}
  .showcase{width:min(100%,410px);margin:auto}
  .tour{display:block;padding:8px}
  .tourMenu{display:flex;position:relative;padding-bottom:58px}
- .tourMenu button{display:flex;flex:1;justify-content:center;font-size:14px;padding:12px 0;gap:5px}
+ .tourMenu button{display:flex;flex:1;justify-content:center;font-size:14px;padding:12px 0;gap:5px;filter:none}
+ .tourMenu button:hover{color:#ffda94}
  .tourMenu svg{width:17px}
  .tourMenu span{display:none;position:absolute;left:7px;right:7px;top:51px;font-size:13px}
  .tourMenu button[aria-pressed=true] span{display:block}
