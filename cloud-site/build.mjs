@@ -12,5 +12,20 @@ for (const file of ["supabase.js", "style.css", "app.js", "history.js", "names.j
   html = html.replace(new RegExp(file.replace(".", "\\.") + "(?:\\?v=\\d+)?", "g"), file + "?v=" + hash);
   writeFileSync("dist/" + file, bytes);
 }
+// Start the two public reads before parsing the page. Neither depends on a session.
+html = html.replace("<head>", `<head>
+<script>
+if ((!location.hash || location.hash==="#community") && !new URLSearchParams(location.search).has("code")) {
+  const read = key => fetch("/api/"+key,{cache:"no-store",signal:AbortSignal.timeout(14000)})
+    .then(r=>r.ok?r.json():null).catch(()=>null);
+  window.communityStart={overview:read("overview"),rankings:read("rankings")};
+}
+</script>`);
+// Deliver the small community UI with the document. Defer authentication until parsing finishes.
+html = html.replace(/<link rel="stylesheet" href="style\.css[^"]*">/,()=>"<style>"+readFileSync("style.css","utf8")+"</style>")
+  .replace(/<script src="([\w-]+\.js)\?v=\w+">\s*<\/script>/g,(tag,file)=>{
+    if(file==="supabase.js")return tag.replace("<script ","<script defer ");
+    return "<script>"+readFileSync(file,"utf8").replace(/<\/script/gi,"<\\/script")+"</script>";
+  });
 copyFileSync(sdk + "/LICENSE", "dist/supabase-license.txt");
 writeFileSync("dist/index.html", html);

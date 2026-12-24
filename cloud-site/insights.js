@@ -1,25 +1,33 @@
 let rankings;
 async function fetchRanks(){
-  try{return {rows:await query(db.rpc("community_stats_v2")),modern:true}}
+  try{return {rows:await communityData("rankings",()=>query(db.rpc("community_stats_v2"))),modern:true}}
   catch(error){
     if(error.code!=="PGRST202"&&error.code!=="42883")throw error;
     const old=await query(db.rpc("community_rankings"));
     return {rows:old.map(r=>({...r,kind:r.second_id?"pair":"hero",label:[r.first_id,r.second_id].filter(Boolean).join(",")})),modern:false};
   }
 }
+function updateRankCounts(){
+  const root=$("ranks");
+  if($("heroCount"))$("heroCount").textContent=root.dataset.heroes??"—";
+  if($("pairCount"))$("pairCount").textContent=root.dataset.pairs??"—";
+}
 let rankKind="hero",rankMin=2;
 async function showRanks(duos){
   const root=$("ranks"),mode=String(duos);
   root.dataset.mode=mode;
+  delete root.dataset.heroes;
+  delete root.dataset.pairs;
   root.hidden=false;
   root.textContent="正在读取排行…";
   try{
-    const [{rows,modern}]=await Promise.all([rankings??=fetchRanks(),loadNames()]);
+    const {rows,modern}=await (rankings??=fetchRanks());
     if(root.dataset.mode!==mode)return;
     const data=rows.filter(r=>r.duos===duos);
     const of=k=>data.filter(r=>r.kind===k);
-    if($("heroCount"))$("heroCount").textContent=of("hero").length;
-    if($("pairCount"))$("pairCount").textContent=of("pair").length;
+    root.dataset.heroes=of("hero").length;
+    root.dataset.pairs=of("pair").length;
+    updateRankCounts();
     const kinds={hero:"英雄",board:"完整阵容",pair:"核心组合",tribe:"种族",card:"卡牌"};
     const descriptions={
       hero:"合并同一英雄的不同皮肤。",
@@ -37,6 +45,7 @@ async function showRanks(duos){
     minimum.value=rankMin;
     let count=10;
     const pct=(a,b)=>b?(100*a/b).toFixed(1)+"%":"—";
+    let requestedNames=false;
     function draw(){
       const card=rankKind==="card",legacy=!modern&&!["hero","pair"].includes(rankKind);
       const tip=root.querySelector("small");
@@ -45,8 +54,12 @@ async function showRanks(duos){
         (card?" 缺少观测或样本不足显示 —。":"")+" 样本较少时排名波动大。";
       const score=r=>({win:r.top_half/r.samples,first:r.wins/r.samples,avg:r.samples?-r.avg_place:NaN,n:r.samples,pick:r.picked/r.seen,rate:r.samples?r.samples/r.boards:NaN})[sort.value]??NaN;
       const list=of(rankKind).map(r=>({...r,...(r.samples>=rankMin?{}:{samples:null,top_half:null,wins:null,avg_place:null}),...(r.observed>=rankMin?{}:{seen:null,picked:null})}))
-        .filter(r=>(r.samples||r.seen)&&(!card||((!tier.value||meta.get(r.label)?.[2]===+tier.value)&&title(r.label).includes(search.value.trim()))))
+        .filter(r=>(r.samples||r.seen)&&(!card||((!tier.value||meta.get(r.label)?.[2]===+tier.value)&&(meta.get(r.label)?.[1]||title(r.label)).includes(search.value.trim()))))
         .sort((a,b)=>(Number.isFinite(score(b))?score(b):-100)-(Number.isFinite(score(a))?score(a):-100)||b.samples-a.samples||b.seen-a.seen||a.label.localeCompare(b.label));
+      if(!requestedNames && rankKind!=="tribe" && list.slice(0,count).some(r=>r.label.split(",").some(id=>!meta.has(id)))){
+        requestedNames=true;
+        loadNames().then(()=>{if(root.contains(more))draw()});
+      }
       root.querySelector(".entries").innerHTML=list.slice(0,count).map((r,i)=>{
         const ids=r.label.split(","),race=rankKind==="tribe",unit=meta.get(r.label);
         const name=race?tribes[r.label]||r.label:ids.map(id=>meta.get(id)?.[1]||title(id)).join(" · ");

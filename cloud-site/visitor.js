@@ -1,15 +1,30 @@
+// The static-only build and any failed edge request use the normal Supabase client.
+async function communityData(key, direct) {
+  const pending=window.communityStart?.[key];
+  if(pending){
+    delete window.communityStart[key];
+    const rows=await pending;
+    if(Array.isArray(rows))return rows;
+  }
+  if(!db)await new Promise(resolve=>window.addEventListener("DOMContentLoaded",resolve,{once:true}));
+  return direct();
+}
 async function loadCommunity() {
   const panel = $("overview"), box = $("summary");
   panel.hidden = false;
   box.textContent = "正在读取统计…";
   $("solo").disabled = $("duo").disabled = true;
   try {
-    const {data, error} = await db.from("visitor_stats")
-      .select("duos,place,samples,last_turn").abortSignal(AbortSignal.timeout(10000));
-    if (error) throw error;
-    function render(duos) { showRanks(duos);
+    let selected=false, data;
+    function render(duos) {
+      selected=duos;
+      showRanks(duos);
       $("solo").setAttribute("aria-pressed", String(!duos));
       $("duo").setAttribute("aria-pressed", String(duos));
+      if(!data)return;
+      summary(duos);
+    }
+    function summary(duos){
       const modeRows=data.filter(row=>row.duos===duos);
       const total=modeRows.reduce((sum,row)=>sum+Number(row.samples),0);
       const last=Math.max(0,...modeRows.map(row=>Number(row.last_turn)));
@@ -24,7 +39,11 @@ async function loadCommunity() {
     $("solo").onclick = () => render(false);
     $("duo").onclick = () => render(true);
     $("solo").disabled = $("duo").disabled = false;
-    render(data.length > 0 && data.every(row => row.duos));
+    render(false);
+    data=await communityData("overview",()=>query(db.from("visitor_stats").select("duos,place,samples,last_turn")));
+    if(!selected && data.length && data.every(row=>row.duos))render(true);
+    else summary(selected);
+    updateRankCounts();
   } catch {
     box.innerHTML = '社区统计暂时不可用。 <button>重试</button>';
     box.querySelector("button").onclick = loadCommunity;

@@ -1,7 +1,7 @@
 {
   "name": "luguanwang",
   "compatibility_date": "2026-01-01",
+  "main": "worker.mjs",
   "workers_dev": true,
-  "build": { "command": "npm run build" },
-  "assets": { "directory": "./dist" }
+  "assets": { "binding": "ASSETS", "directory": "./dist" }
 }

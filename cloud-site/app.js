@@ -1,4 +1,6 @@
-const SUPABASE_URL="https://ewisgoljkhesdianufvl.supabase.co";const SUPABASE_KEY="sb_publishable_vkezi1jrUOqXUZUeuunThg_vDLXVkfk";const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{detectSessionInUrl:!location.hash.includes("type=recovery")}});const $=id=>document.getElementById(id);function msg(s){$("message").textContent=s||""}
+const SUPABASE_URL="https://ewisgoljkhesdianufvl.supabase.co";const SUPABASE_KEY="sb_publishable_vkezi1jrUOqXUZUeuunThg_vDLXVkfk";let db;
+function initClient(){db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{detectSessionInUrl:!location.hash.includes("type=recovery")}});}
+const $=id=>document.getElementById(id);function msg(s){$("message").textContent=s||""}
 function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]))}
 let account=null;
 function switchPage(){
@@ -24,6 +26,10 @@ function switchPage(){
 }
 async function show(){
   account=(await db.auth.getSession()).data.session?.user||null;
+  if(window.communityStart && (!location.hash || location.hash==="#community") && !$("overview").hidden){
+    $("logout").hidden=!account;
+    return;
+  }
   switchPage();
 }
 async function recoverySession(){
@@ -36,7 +42,7 @@ async function recoverySession(){
     const r=await db.auth.getSession();return !!r.data.session;
   }catch(e){$("resetMessage").textContent="重置链接已失效，请重新发送邮件";return false}
 }
-async function start(){if(location.hash.includes("error=")){history.replaceState(null,"",location.pathname+"#history");msg("邮件链接失效，请重新申请")}if(location.hash.includes("type=recovery")||location.hash.includes("reset")||location.search.includes("code=")){ $("home").hidden=true;$("browse").hidden=true;$("reset").hidden=false;const ok=await recoverySession();history.replaceState(null,"",location.pathname);$("savePassword").disabled=!ok;if(!ok)$("resetMessage").textContent="重置链接失效，请重新申请";return }
+async function start(){initClient();if(location.hash.includes("error=")){history.replaceState(null,"",location.pathname+"#history");msg("邮件链接失效，请重新申请")}if(location.hash.includes("type=recovery")||location.hash.includes("reset")||location.search.includes("code=")){ $("home").hidden=true;$("browse").hidden=true;$("reset").hidden=false;const ok=await recoverySession();history.replaceState(null,"",location.pathname);$("savePassword").disabled=!ok;if(!ok)$("resetMessage").textContent="重置链接失效，请重新申请";return }
   window.addEventListener("hashchange",switchPage);
   $("pages").onclick=e=>{if(e.target.hash===location.hash)switchPage()};
   await show();

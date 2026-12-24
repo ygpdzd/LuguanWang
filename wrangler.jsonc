@@ -1,7 +1,8 @@
 {
   "name": "luguanwang",
   "compatibility_date": "2026-01-01",
+  "main": "cloud-site/worker.mjs",
   "workers_dev": true,
   "build": { "command": "npm run build" },
-  "assets": { "directory": "./cloud-site/dist" }
+  "assets": { "binding": "ASSETS", "directory": "./cloud-site/dist" }
 }
