@@ -18,6 +18,20 @@ namespace LuguanWang.Data
         [JsonPropertyName("text")] public string Text { get; set; }
         [JsonPropertyName("image")] public string Image { get; set; }
         [JsonPropertyName("imageGold")] public string ImageGold { get; set; }
+        [JsonPropertyName("officialImage")] public string OfficialImage { get; set; }
+        [JsonPropertyName("officialImageGold")] public string OfficialImageGold { get; set; }
+        [JsonPropertyName("useLiveText")] public bool UseLiveText { get; set; }
+        [JsonPropertyName("spellStats")] public int[] SpellStats { get; set; }
+        [JsonPropertyName("goldenId")] public int? GoldenId { get; set; }
+        [JsonPropertyName("goldenText")] public string GoldenText { get; set; }
+        [JsonPropertyName("goldenAttack")] public int? GoldenAttack { get; set; }
+        [JsonPropertyName("goldenHealth")] public int? GoldenHealth { get; set; }
+        [JsonPropertyName("goldenCost")] public int? GoldenCost { get; set; }
+        // Bundled snapshots and client refreshes use different names. Prefer explicit client values.
+        [JsonPropertyName("dbfIdGold")] public int? SnapshotGoldId { set => GoldenId ??= value; }
+        [JsonPropertyName("textGold")] public string SnapshotGoldText { set => GoldenText ??= value; }
+        [JsonPropertyName("attackGold")] public int? SnapshotGoldAttack { set => GoldenAttack ??= value; }
+        [JsonPropertyName("healthGold")] public int? SnapshotGoldHealth { set => GoldenHealth ??= value; }
         [JsonPropertyName("manaCost")] public int? Cost { get; set; }
         [JsonPropertyName("attack")] public int? Attack { get; set; }
         [JsonPropertyName("health")] public int? Health { get; set; }
@@ -76,6 +90,32 @@ namespace LuguanWang.Data
             return low <= turn && (GiftMaxTurn is not int high || turn <= high);
         }
 
+        public string CurrentStats(bool golden)
+        {
+            int? attack = golden ? GoldenAttack : Attack;
+            int? health = golden ? GoldenHealth : Health;
+            int? cost = golden ? GoldenCost : Cost;
+            string stats = attack.HasValue || health.HasValue ? $"{attack?.ToString() ?? "–"} / {health?.ToString() ?? "–"}" : "";
+            if (cost > 0) stats += (stats.Length > 0 ? " · " : "") + cost + " 费";
+            return stats;
+        }
+
+        public string CurrentRules(bool golden) => golden ? StripTags(GoldenText) : PlainText;
+
+        private static string StripTags(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            var sb = new StringBuilder(text.Length);
+            bool inTag = false;
+            foreach (char c in text)
+            {
+                if (c == '<') inTag = true;
+                else if (c == '>') inTag = false;
+                else if (!inTag) sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
         private string _plain;
 
         /// <summary>The rules text without the site's &lt;b&gt;/&lt;i&gt; highlights — what a search and
@@ -85,18 +125,7 @@ namespace LuguanWang.Data
         {
             get
             {
-                if (_plain != null) return _plain;
-                if (string.IsNullOrEmpty(Text)) return _plain = string.Empty;
-
-                var sb = new StringBuilder(Text.Length);
-                bool inTag = false;
-                foreach (char c in Text)
-                {
-                    if (c == '<') inTag = true;
-                    else if (c == '>') inTag = false;
-                    else if (!inTag) sb.Append(c);
-                }
-                return _plain = sb.ToString();
+                return _plain ??= StripTags(Text);
             }
         }
 
@@ -108,6 +137,8 @@ namespace LuguanWang.Data
         public bool IsAnomaly => IsType("anomaly");
         public bool IsMinion => IsType("minion");
         public bool IsSpell => IsType("spell");
+        [JsonIgnore] public bool IsCodexSpell => IsSpell && (HasCategory("tavern") || HasCategory("other") ||
+            HasCategory("spellcraft") || HasCategory("battlecruiser")) && !IsDarkGift;
         public bool IsHero => IsType("hero");
         public bool IsHeroPower => IsType("hero_power");
         public bool IsQuest => IsType("quest");

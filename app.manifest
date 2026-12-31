@@ -2,6 +2,14 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="LuguanWang.app" />
 
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
   <!--
     PerMonitorV2, declared before the first window exists. Without it Windows virtualises
     the overlay's coordinates at 96 DPI on a 125%/150% screen, and every panel lands a few

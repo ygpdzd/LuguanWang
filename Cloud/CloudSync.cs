@@ -123,15 +123,25 @@ namespace LuguanWang.Cloud
         /// itself. done(null, error) on failure. Runs on a worker thread.</summary>
         public static void FetchMyGames(Action<List<string>, string> done) => Run(async () =>
         {
-            if (!await EnsureSessionAsync()) { done(null, "未绑定账号或会话过期"); return; }
-            var (body, status) = await RestGetAsync("/rest/v1/games?select=payload&order=started_at.desc&limit=200");
-            if (status >= 300) { done(null, "HTTP " + status); return; }
-            var list = new List<string>();
-            using var d = JsonDocument.Parse(body);
-            foreach (var row in d.RootElement.EnumerateArray())
-                if (row.TryGetProperty("payload", out var p) && p.ValueKind == JsonValueKind.Object)
-                    list.Add(p.GetRawText());
-            done(list, null);
+            try
+            {
+                if (!await EnsureSessionAsync()) { done(null, "未绑定账号或会话过期"); return; }
+                var list = new List<string>();
+                for (int offset = 0; ; offset += 50)
+                {
+                    var (body, status) = await RestGetAsync($"/rest/v1/games?select=payload&order=started_at.desc&limit=50&offset={offset}");
+                    if (status >= 300) { done(null, "HTTP " + status); return; }
+                    using var d = JsonDocument.Parse(body);
+                    int count = 0;
+                    foreach (var row in d.RootElement.EnumerateArray())
+                        if (row.TryGetProperty("payload", out var p) && p.ValueKind == JsonValueKind.Object)
+                        { list.Add(p.GetRawText()); count++; }
+                    if (count < 50) break;
+                }
+                done(list, null);
+            }
+            catch (OperationCanceledException) { done(null, "云端请求超时，请检查网络后重试"); }
+            catch (Exception ex) { Log("cloud: fetch games failed " + ex.Message); done(null, "云端读取失败：" + ex.Message); }
         });
 
         /// <summary>Read only voluntarily published, sanitized games under an exact alias.</summary>
@@ -200,7 +210,7 @@ namespace LuguanWang.Cloud
                                     string key = Str(payload, "startedAt");
                                     if (!string.IsNullOrEmpty(key)) documents[key] = raw;
                                 }
-                        string folder = Path.Combine(DataDir(), "games");
+                        string folder = RecordPaths.Games;
                         if (Directory.Exists(folder))
                             foreach (string file in Directory.GetFiles(folder, "*.json"))
                             {
@@ -319,6 +329,7 @@ namespace LuguanWang.Cloud
             using (var doc = JsonDocument.Parse(text))
             {
                 var root = doc.RootElement;
+                if (root.TryGetProperty("spectator", out var watch) && watch.ValueKind == JsonValueKind.True) return true;
                 DateTime started = DateTime.Parse(
                     root.GetProperty("startedAt").GetString(),
                     System.Globalization.CultureInfo.InvariantCulture);
@@ -363,6 +374,8 @@ namespace LuguanWang.Cloud
                         {
                             // 有 Steps：ord 就是发生顺序，云端按它复现先打了什么后卖了什么
                             foreach (var st in steps.EnumerateArray())
+                            {
+                                if (st.TryGetProperty("Action", out var legacy) && legacy.ValueKind == JsonValueKind.String && legacy.GetString() == "golden") continue;
                                 plays.Add(new Dictionary<string, object>
                                 {
                                     ["game_id"] = gameId,
@@ -374,10 +387,11 @@ namespace LuguanWang.Cloud
                                         ? cid.GetString() : "",
                                     ["cost"] = Num(st, "Cost")
                                 });
+                            }
                             continue;
                         }
                         foreach (var (listName, action) in new[]
-                                 { ("Played", "played"), ("Sold", "sold"), ("Cast", "cast"), ("Golden", "golden") })
+                                 { ("Played", "played"), ("Sold", "sold"), ("Cast", "cast") })
                         {
                             if (!t.TryGetProperty(listName, out var arr) || arr.ValueKind != JsonValueKind.Array)
                                 continue;
@@ -422,6 +436,7 @@ namespace LuguanWang.Cloud
             if (string.IsNullOrEmpty(alias) || alias.Length > 40) return false;
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
+            if (root.TryGetProperty("spectator", out var watch) && watch.ValueKind == JsonValueKind.True) return true;
             if (!root.TryGetProperty("final", out var end) || end.ValueKind != JsonValueKind.True)
                 return true;
             DateTime started = DateTime.Parse(root.GetProperty("startedAt").GetString(),

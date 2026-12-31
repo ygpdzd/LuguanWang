@@ -163,6 +163,14 @@ namespace LuguanWang.Game
             return Encoding.UTF8.GetString(reply.Buffer);
         }
 
+        /// <summary>Gets the optional read-only game-local snapshot. A missing client plugin
+        /// remains a normal condition; callers should continue using the log reader.</summary>
+        internal static async Task<string> ReadOnlySnapshotAsync()
+        {
+            try { return await InternalAsync("snapshot").ConfigureAwait(false); }
+            catch { return null; }
+        }
+
         internal static async Task PushInternalHudAsync(string payload)
         {
             try { await InternalAsync("hud state " + payload).ConfigureAwait(false); }

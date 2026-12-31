@@ -29,7 +29,7 @@ namespace LuguanWang
     /// --tab all|minion|tavernspell|spell|darkmoon|darkgift|timewarp|trinket|buddy|summon|anomaly|hero|other,
     /// --kind &lt;key&gt;, --turn &lt;N&gt; (the Dark Gift wall), --mode solo|duo,
     /// --keyword &lt;战吼|亡语|回合结束时|…&gt;, --tribe &lt;type&gt;,
-    /// --query &lt;text&gt;, --offline (no fetching of missing Chinese art), and --shot &lt;file.png&gt; to
+    /// --query &lt;text&gt;, --offline (no art downloads), and --shot &lt;file.png&gt; to
     /// draw it once and exit. The window is positioned off-screen in shot mode so a check never
     /// flashes a window over whatever the user is doing.
     ///
@@ -52,6 +52,7 @@ namespace LuguanWang
                     case "--shot": return Shooter.Run(args);
                     case "--preview": return RunPreview();
                     case "--powerlog-replay": return RunPowerLogReplay(Value(args, "--in"));
+                    case "--index-rounds": return StatsWindow.IndexRounds(Value(args, "--in"), Value(args, "--out"));
                     case "--playlog-test": return RunPlayLogTest();
                     case "--control-test": return RunControlTest();
                     case "--hover-example-shot": return RunHoverExampleShot(Value(args, "--hover-example-shot"));
@@ -68,7 +69,7 @@ namespace LuguanWang
                         Console.WriteLine("         power | quest | reward   (buddy/alone are the hero wall's 有伙伴/没伙伴)");
                         Console.WriteLine("  keywords: 战吼 亡语 回合结束时 战斗开始时 回合开始时 嘲讽 圣盾 复生 风怒 剧毒 磁力 进击 …");
                         Console.WriteLine("  tribes: 野兽 恶魔 龙 元素 机械 鱼人 纳迦 海盗 野猪人 亡灵 畸变怪 中立 全能");
-                        Console.WriteLine("  --offline  never fetch a missing Chinese render from hsbg.cards");
+                        Console.WriteLine("  --offline  use local card data and art only");
                         Console.WriteLine("  --nofloat  the codex as a plain window only, without the floating HUD blocks");
                         Console.WriteLine("             (default: 英雄/名次/计数/图鉴 four blocks pinned over the game)");
                         return 0;
@@ -79,7 +80,12 @@ namespace LuguanWang
             // two surfaces stacked on the board, with the top one's clicks invisible to the bottom.
             using (var single = new Mutex(true, MutexName, out bool first))
             {
-                if (!first) return 0;
+                if (!first)
+                {
+                    if (args.Length == 0)
+                        System.Windows.MessageBox.Show("炉管王已在运行。切换版本请先右键托盘图标，选择「退出悬浮块」，再打开新版。", "炉管王");
+                    return 0;
+                }
 
                 // --zoom: a design-check loupe — crop a screenshot region and blow it up, so the
                 // small surfaces (the bare pill, the tier chips) can be judged without a human
@@ -185,8 +191,25 @@ namespace LuguanWang
             var panel = new CodexPanel(store, art, compact: true, watchMatch: false);
             try
             {
+                Game.OpponentMemory.CheckForTest();
+                Game.CombatContributions.CheckForTest();
+                Game.CombatLog.CheckAttachmentOrigins(store);
+                Game.CombatLog.CheckLiveReveals(store);
+                foreach (int width in new[] { 800, 1280, 1920 })
+                {
+                    var layout = MatchHud.FixedPositions(width, 720, new System.Windows.Size(48, 60),
+                        new System.Windows.Size(95, 42), new System.Windows.Size(52, 55));
+                    if (layout.History.Y + 30 != 360 || layout.History.X > 10 ||
+                        layout.Lineup.X + 95 >= layout.Book.X || layout.Book.X + 52 > width ||
+                        layout.Lineup.Y != layout.Book.Y || layout.Book.Y > 10)
+                        throw new InvalidOperationException("固定布局位置异常");
+                }
+                WatchPanel.CheckForTest();
+                RecruitShortcuts.CheckForTest();
+                TrackingSlot.CheckForTest();
                 SettingsWindow.SmokeTest(panel);
                 StatsWindow.CheckGoldenNameForTest(panel);
+                StatsWindow.CheckPlaybackStepsForTest();
                 Console.WriteLine("control test: overview, codex, history, settings, account OK");
                 return 0;
             }
@@ -226,6 +249,92 @@ namespace LuguanWang
             return 0;
         }
 
+        // Exercise the HUD interlock with recorded state transitions, never a real disconnect.
+        private static void CheckReconnectGuard()
+        {
+            var state = new MatchState { Live = true, LocalPlayerId = 5, Turn = 7, SceneVersion = 1,
+                GameStateTag = 2, PlayStateTag = 1 };
+            state.Players.Add(new PlayerInfo { PlayerId = 5, Local = true, Place = 4 });
+            MatchSample Sample(long at, int turn = 13) => MatchSample.Capture(state, 123, 1, turn, at);
+            var guard = new ReconnectGuard();
+            state.Combat = state.Duos = true;
+            if (!guard.Begin(Sample(100, 14), 101) || !guard.Confirm(Sample(1100, 14), 1351))
+                throw new InvalidOperationException("Stable duos combat was blocked");
+            guard = new ReconnectGuard();
+            state.Combat = false;
+            if (!guard.Begin(Sample(100), 101)) throw new InvalidOperationException("Missing pending confirmation");
+            guard.CancelPending();
+            if (guard.Confirm(Sample(1200), 1251)) throw new InvalidOperationException("Hidden control still active");
+            if (guard.Begin(Sample(0), 3000))
+                throw new InvalidOperationException("Stale match sample accepted");
+            if (!guard.Begin(Sample(3000, 14), 3000))
+                throw new InvalidOperationException("Combat phase transition left the control disabled");
+            guard.CancelPending();
+            if (!guard.Begin(Sample(3000), 3001))
+                throw new InvalidOperationException("Stable shop state was blocked");
+            state.PlayStateTag = 3; // LOSING arrives before the placement screen.
+            if (guard.Confirm(Sample(4100), 4251) || guard.Begin(Sample(7000), 7001))
+                throw new InvalidOperationException("Elimination did not cancel pending action");
+            state.PlayStateTag = 1;
+            if (!guard.Begin(Sample(8000), 8001) || !guard.Confirm(Sample(9000), 9251) ||
+                guard.Confirm(Sample(9300), 9350) || guard.Begin(Sample(15000), 15001) ||
+                guard.Label(null, 30000) != "重连未恢复" || guard.Begin(Sample(31000), 31001))
+                throw new InvalidOperationException("Duplicate action allowed before a fresh scene");
+            state.SceneVersion++;
+            if (guard.Label(Sample(31500) with { Blocked = "炉石无响应" }, 31501) != "重连未恢复")
+                throw new InvalidOperationException("Hung client treated as a recovered match");
+            if (guard.Begin(Sample(32000), 32001) || guard.Label(Sample(35000), 35001) != "已恢复对局" ||
+                guard.Label(Sample(38000), 38001) != ReconnectGuard.Ready)
+                throw new InvalidOperationException("Failed to confirm a stable return to the game");
+            state.Settlement = (6000, 0);
+            if (guard.Begin(Sample(39000), 39001)) throw new InvalidOperationException("Settlement was ignored");
+        }
+
+        private static void CheckShopRefreshParser()
+        {
+            using var parser = new Game.PowerLogTailer(null);
+            void Line(string text) => parser.ReadLine(text, DateTime.Now);
+            Line("CREATE_GAME");
+            Line("GameEntity EntityID=13");
+            Line("tag=TURN value=11");
+            Line("FULL_ENTITY - Creating ID=7 CardID=BG37_232");
+            Line("tag=CONTROLLER value=7");
+            Line("tag=CARDTYPE value=MINION");
+            Line("tag=ZONE value=PLAY");
+            Line("BLOCK_START BlockType=TRIGGER Entity=[id=7 cardId=BG37_232 player=7]");
+            foreach (var (id, card) in new[] { (301, "BG33_812"), (302, "BG28_GIL_836") })
+            {
+                Line($"FULL_ENTITY - Creating ID={id} CardID={card}");
+                Line("tag=CARDTYPE value=BATTLEGROUND_SPELL");
+                Line("tag=CONTROLLER value=15");
+                Line("tag=COST value=1");
+                if (id == 301) Line("tag=LAST_AFFECTED_BY value=7");
+                Line("tag=ZONE value=PLAY");
+                Line("tag=CREATOR value=7");
+            }
+            Line("FULL_ENTITY - Creating ID=303 CardID=BG32_860");
+            Line("tag=CARDTYPE value=MINION");
+            Line("tag=CONTROLLER value=15");
+            Line("tag=ZONE value=PLAY");
+            Line("tag=ATK value=3");
+            Line("TAG_CHANGE Entity=[id=303 zone=PLAY cardId=BG32_860 player=15] tag=HAS_DRAG_TO_BUY value=1");
+            Line("BLOCK_START BlockType=POWER Entity=[id=7 cardId=BG37_232 player=7]");
+            Line("TAG_CHANGE Entity=[id=303 zone=PLAY cardId=BG32_860 player=15] tag=ATK value=4");
+            Line("TAG_CHANGE Entity=[id=303 zone=PLAY cardId=BG32_860 player=15] tag=ZONE value=REMOVEDFROMGAME");
+            Line("TAG_CHANGE Entity=[id=303 zone=PLAY cardId=BG32_860 player=15] tag=ATK value=0");
+            Line("TAG_CHANGE Entity=[id=303 zone=PLAY cardId=BG32_860 player=15] tag=ATK value=4");
+            Line("BLOCK_END");
+            Line("BLOCK_END");
+            var events = parser.Events.ToList();
+            var activation = events.Single(e => e.Kind == "trigger" && e.CardId == "BG37_232");
+            var statChanges = events.Where(e => e.Kind == "change").ToList();
+            if (activation.Result?.Offers is not { Count: 1 } offers || offers[0].CardId != "BG33_812" || offers[0].Cost != 1 ||
+                statChanges.Count != 1 || statChanges[0].OldValue != 3 || statChanges[0].NewValue != 4 || !statChanges[0].TargetShop ||
+                Game.PlayRecorder.LoggedStep(statChanges[0], 7, false)?.TargetShop != true)
+                throw new InvalidOperationException("Shop refresh reset leaked into history or the offer result was not captured");
+            StatsWindow.CheckShopCleanupForTest();
+        }
+
         /// <summary>Feed the play recorder a synthetic game — a synthetic Power.log with the
         /// game's real line formats (played, sold, cast, golden, an opponent's noise, a
         /// PowerTaskList echo) plus the walk's memory states — and print the file it wrote.
@@ -244,7 +353,7 @@ namespace LuguanWang
             {
                 var s = new LuguanWang.Game.MatchState { Live = true, Turn = turn, Combat = combat, Duos = false };
                 s.LocalPlayerId = 2;
-                s.Players.Add(new Game.PlayerInfo { Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 0, Tier = turn });
+                s.Players.Add(new Game.PlayerInfo { PlayerId = 2, Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 0, Tier = turn });
                 return s;
             }
 
@@ -320,14 +429,23 @@ namespace LuguanWang
                 $"D 22:47:48.0000000 {G}BLOCK_START BlockType=TRIGGER Entity=[entityName=英雄技能 id=77 zone=PLAY zonePos=0 cardId=TB_BaconShop_HP_041 player=2] EffectCardId=TB_BaconShop_HP_041 EffectIndex=0 Target=0",
                 $"D 22:47:49.0000000 {G}BLOCK_START BlockType=TRIGGER Entity=[entityName=英雄技能 id=77 zone=PLAY zonePos=0 cardId=TB_BaconShop_HP_041 player=2] EffectCardId=TB_BaconShop_HP_041 EffectIndex=0 Target=0");
 
-            // the fight, then shop turn 2: the spell casts, a pair goes golden
+            // the fight, then shop turn 2: the spell casts, an existing golden card is revealed
             var fight = Live(1, true);
             fight.Players.Add(new Game.PlayerInfo { PlayerId = 7, Name = "对手甲",
                 HeroCardId = "BG37_HERO_300", Tier = 3, Triples = 2 });
             fight.CurrentFightBoards[7] = new List<Game.MinionInfo> {
                 new Game.MinionInfo { CardId = "BGS_001", Attack = 4, Health = 5, Position = 1 }
             };
+            fight.OpeningFightBoards[7] = fight.CurrentFightBoards[7];
             recorder.Feed(fight);
+            fight.CurrentFightBoards[7] = new List<Game.MinionInfo>();
+            recorder.Feed(fight);  // Losing the minion must not erase the opening board.
+            fight.LogOpeningSeats.Add(7);
+            fight.OpeningFightBoards[7]=new(fight.OpeningFightBoards[7])
+            {
+                new Game.MinionInfo { CardId="BGS_002",Attack=6,Health=8,Position=2 }
+            };
+            recorder.Feed(fight); // The full opening arrived after the first partial observation.
             var t2 = Live(2, false);
             Hand(t2, (13, "BGS_003", 3, false), (14, "BGS_004", 4, false));
             recorder.Feed(t2);               // snapshot only — no log lines yet
@@ -341,13 +459,13 @@ namespace LuguanWang
 
             var t2b = Live(2, false);
             Hand(t2b, (13, "BGS_003", 3, false), (14, "BGS_004", 4, false));
-            recorder.Feed(t2b);              // drains: cast BGS_507, golden BGS_003_G
+            recorder.Feed(t2b);              // BGS_003_G is a snapshot, not a new triple
 
             // game over: second place
             // No shop actions in turns 3–5: lastTurn must still reflect the final round.
             var over = new LuguanWang.Game.MatchState { Live = true, Turn = 5, Combat = false };
             over.LocalPlayerId = 2;
-            over.Players.Add(new Game.PlayerInfo { Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 2, Tier = 3 });
+            over.Players.Add(new Game.PlayerInfo { PlayerId = 2, Local = true, HeroCardId = "TB_BaconShop_HERO_Barber", Place = 2, Tier = 3 });
             recorder.Feed(over);
             recorder.Feed(null);   // client closed / back to menu: writes the final file
 
@@ -355,12 +473,20 @@ namespace LuguanWang
             var files = Directory.Exists(testGames) ? Directory.GetFiles(testGames, "*.json") : Array.Empty<string>();
             if (files.Length == 0) { Console.WriteLine("playlog test: no file written"); return 1; }
             string last = files[files.Length - 1];
+            if (!recorder.ApplyRatingChange(6042, 42, DateTime.UtcNow.Ticks))
+            { Console.WriteLine("playlog test: rating patch failed"); return 1; }
             using (var check = System.Text.Json.JsonDocument.Parse(File.ReadAllText(last)))
             {
                 var root = check.RootElement;
                 bool correct = root.GetProperty("lastTurn").GetInt32() == 5
+                    && root.GetProperty("turns").EnumerateArray().All(t => t.GetProperty("Golden").GetArrayLength() == 0)
+                    && root.GetProperty("ratingBefore").GetInt32() == 6000
+                    && root.GetProperty("ratingAfter").GetInt32() == 6042
+                    && root.GetProperty("ratingChange").GetInt32() == 42
                     && root.GetProperty("opponents")[0].GetProperty("players")[0]
                         .GetProperty("Board")[0].GetProperty("CardId").GetString() == "BGS_001"
+                    && root.GetProperty("opponents")[0].GetProperty("players")[0]
+                        .GetProperty("Board")[1].GetProperty("CardId").GetString() == "BGS_002"
                     && root.GetProperty("turns")[0].GetProperty("Triggered").GetArrayLength() == 4
                     && root.GetProperty("turns")[0].GetProperty("Snapshots")[0]
                         .GetProperty("SpellAttack").GetInt32() == 2
@@ -387,6 +513,127 @@ namespace LuguanWang
                         .Count(effect => effect.GetProperty("CardId").GetString() == "TB_BaconShop_HP_041") == 2;
                 if (!correct) { Console.WriteLine("playlog test: last turn, opponent board or triggers mismatch"); return 1; }
             }
+            // One read after a reconnect can contain a sale, shop cleanup, a sacrifice and
+            // combat. Do not depend on the poll's final phase or count the attack animation twice.
+            using var phaseLog = new Game.PowerLogTailer(null);
+            void PhaseLine(string text) => phaseLog.ReadLine(text, DateTime.Now);
+            PhaseLine("CREATE_GAME");
+            PhaseLine("GameEntity EntityID=13");
+            PhaseLine("tag=TURN value=9");
+            PhaseLine("Player EntityID=14 PlayerID=2");
+            PhaseLine("tag=TURN value=5");
+            foreach (int id in new[] { 101, 102, 103, 104, 105 })
+            {
+                PhaseLine($"FULL_ENTITY - Creating ID={id} CardID=C{id}");
+                PhaseLine("tag=CARDTYPE value=MINION");
+                PhaseLine("tag=CONTROLLER value=" + (id == 102 || id == 105 ? 7 : 2));
+                PhaseLine("tag=ZONE value=PLAY");
+            }
+            PhaseLine("BLOCK_START BlockType=PLAY Entity=[id=99 cardId=TB_BaconShop_DragSell player=2] Target=[id=101 cardId=C101 player=2]");
+            PhaseLine("TAG_CHANGE Entity=[id=101 zone=PLAY cardId=C101 player=2] tag=ZONE value=SETASIDE");
+            PhaseLine("BLOCK_END");
+            PhaseLine("TAG_CHANGE Entity=[id=102 zone=PLAY cardId=C102 player=7] tag=ZONE value=SETASIDE");
+            PhaseLine("BLOCK_START BlockType=POWER Entity=[id=104 cardId=BG37_870 player=2] Target=103");
+            PhaseLine("BLOCK_START BlockType=DEATHS Entity=GameEntity Target=0");
+            PhaseLine("TAG_CHANGE Entity=[id=103 zone=PLAY cardId=C103 player=2] tag=ZONE value=GRAVEYARD");
+            PhaseLine("BLOCK_END");
+            PhaseLine("BLOCK_END");
+            PhaseLine("TAG_CHANGE Entity=GameEntity tag=TURN value=10");
+            PhaseLine("BLOCK_START BlockType=ATTACK Entity=104 Target=0");
+            PhaseLine("TAG_CHANGE Entity=GameEntity tag=PROPOSED_ATTACKER value=104");
+            PhaseLine("TAG_CHANGE Entity=GameEntity tag=PROPOSED_DEFENDER value=105");
+            var steps = phaseLog.Events.Select(e => Game.PlayRecorder.LoggedStep(e, 2, true)).ToList();
+            if (steps.Count(s => s.Action == "death") != 1 ||
+                !steps.Any(s => s is { Action: "death", Phase: "recruit", EntityId: 103, EffectCardId: "BG37_870" }) ||
+                !steps.Any(s => s is { Action: "sold", Phase: "recruit", EntityId: 101 }) ||
+                !steps.Any(s => s is { Action: "attack", Phase: "combat", EntityId: 104, TargetEntityId: 105 }))
+            { Console.WriteLine("playlog test: shop/combat phase mismatch"); return 1; }
+            // In a relay the friendly controller can show a teammate's entire board.
+            // The final lineup must come from the player's shop, even if only the mate fought.
+            var relayDirectory = Path.Combine(testGames, "relay");
+            var relay = new Game.PlayRecorder(null, null, relayDirectory);
+            var duo = Live(8, false);
+            duo.Duos = true;
+            duo.Players[0].TeammateId = 4;
+            duo.Players[0].Place = 2;
+            duo.Players.Add(new Game.PlayerInfo { PlayerId = 4, TeammateId = 2, HeroCardId = "ALLY" });
+            duo.RecruitBoard = new() { new Game.MinionInfo { CardId = "OWN", Position = 1, Attack = 17, Health = 22 } };
+            relay.Feed(duo);
+            relay.ObserveRatings((2200, 5745), false, 1);
+            duo.Combat = true;
+            duo.CurrentFightBoards[2] = new() { new Game.MinionInfo { CardId = "PARTNER", Position = 1 } };
+            relay.Feed(duo);  // Missing seat: ignore the ambiguous board.
+            duo.CombatSeats[2] = 4;
+            relay.Feed(duo);
+            duo.CombatSeats[2] = 2;
+            duo.CurrentFightBoards[2] = new() { new Game.MinionInfo { CardId = "OWN", Position = 1, Health = 1 } };
+            relay.Feed(duo);
+            relay.Feed(null);
+            if (relay.ObserveRatings((2200, 5745), true, 1) || relay.ObserveRatings((2200, 5700), true, 2) ||
+                relay.ObserveRatings((2210, 5745), true, 1) || !relay.ObserveRatings((2200, 5700), true, 1))
+            { Console.WriteLine("playlog test: rating attributed to wrong game or mode"); return 1; }
+            var ratings = new HistoryScoreboard().Read(relayDirectory);
+            var score = ratings.Recent.Single();
+            if (ratings.Solo != null || ratings.Duos != 5700 || score.Rating.Before != 5745 || score.Rating.Change != -45)
+            { Console.WriteLine("playlog test: duos rating mismatch"); return 1; }
+            var zeroDirectory = Path.Combine(testGames, "zero");
+            var zero = new Game.PlayRecorder(null, null, zeroDirectory);
+            over.Settlement = (6000, 0);
+            zero.Feed(over);
+            zero.Feed(null);
+            if (zero.ObserveRatings((6050, 5745), true, 1) ||
+                new HistoryScoreboard().Read(zeroDirectory).Recent.Single().Rating.Change != 0)
+            { Console.WriteLine("playlog test: missing zero rating change"); return 1; }
+            using (var file = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Directory.GetFiles(relayDirectory, "*.json").Single())))
+            {
+                var root = file.RootElement;
+                var combat = root.GetProperty("turns")[0].GetProperty("Combat");
+                if (score.Board.Count != 1 || score.Board[0].CardId != "OWN" || score.Board[0].Health != 22 ||
+                    root.GetProperty("opponents")[0].GetProperty("players").GetArrayLength() != 0 || combat.GetArrayLength() != 2 ||
+                    !combat[0].GetProperty("Players")[0].GetProperty("Teammate").GetBoolean() ||
+                    combat[0].GetProperty("Players")[0].GetProperty("Local").GetBoolean() ||
+                    !combat[1].GetProperty("Players")[0].GetProperty("Local").GetBoolean())
+                { Console.WriteLine("playlog test: relay ownership mismatch"); return 1; }
+            }
+            // A spectator can leave without a placement. Even a misleading local flag must
+            // never route their viewed game to the personal directory.
+            var watchPath = Path.Combine(testGames, "spectated");
+            var personalPath = Path.Combine(testGames, "personal");
+            var logPath = Path.Combine(testGames, "watch.log");
+            File.WriteAllText(logPath, "D 10:01:01.0000000 ================== Begin Spectating 1st player ==================\n" +
+                "D 10:01:02.0000000 GameState.DebugPrintPower() - CREATE_GAME\n" +
+                "D 10:01:03.0000000 GameState.DebugPrintGame() - PlayerID=2, PlayerName=测试好友\n");
+            using (var log = new Game.PowerLogTailer(null))
+            {
+                log.AttachFile(logPath);
+                log.Pump();
+                if (!log.Spectating || log.WatchedSeat != 2 || log.WatchedName != "测试好友") throw new Exception("watch start");
+                var personal = new Game.PlayRecorder(null, log, personalPath);
+                var watch = new Game.PlayRecorder(null, log, watchPath, spectator:true);
+                var watched = Live(6,false);
+                watched.Spectating = true; watched.WatchedSeat = log.WatchedSeat; watched.WatchedName = log.WatchedName;
+                log.Events.Enqueue(new Game.PowerLogTailer.Event { Kind="played", Player=2, CardId="BGS_018", GameTurn=11 });
+                personal.Feed(watched); watch.Feed(watched);
+                File.AppendAllText(logPath, "D 10:02:00.0000000 ================== End Spectator Game ==================\n");
+                log.Pump();
+                watch.Feed(null); personal.Feed(null);
+                using var stored = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(watchPath,"*.json").Single()));
+                var savedWatch=stored.RootElement;
+                if (log.Spectating || !log.SpectatorEnded || Directory.Exists(personalPath) ||
+                    !savedWatch.GetProperty("spectator").GetBoolean() || !savedWatch.GetProperty("final").GetBoolean() ||
+                    savedWatch.GetProperty("watchedName").GetString()!="测试好友" ||
+                    savedWatch.GetProperty("turns")[0].GetProperty("Played")[0].GetProperty("CardId").GetString()!="BGS_018")
+                    throw new Exception("spectator isolation");
+                File.AppendAllText(logPath, "D 10:03:00.0000000 GameState.DebugPrintPower() - CREATE_GAME\n");
+                log.Pump();
+                var mine=Live(1,false); mine.Players[0].Place=3;
+                personal.Feed(mine); personal.Feed(null);
+                if (log.SpectatorEnded || log.Spectating || Directory.GetFiles(personalPath,"*.json").Length!=1)
+                    throw new Exception("spectator to personal transition");
+            }
+            StatsWindow.CheckReconnectForTest(Path.Combine(testGames, "reconnect"));
+            CheckReconnectGuard();
+            CheckShopRefreshParser();
             Console.WriteLine("playlog test: " + last);
             Console.WriteLine(File.ReadAllText(last));
             try { Directory.Delete(testGames, true); } catch { }
@@ -397,16 +644,31 @@ namespace LuguanWang
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
 
-            string dataPath = Value(args, "--data") ?? Path.Combine(AppContext.BaseDirectory, "data", "cards.json");
+            string customData = Value(args, "--data");
+            string dataPath = customData ?? Path.Combine(AppContext.BaseDirectory, "data", "cards.json");
+            bool offline = Array.IndexOf(args, "--offline") >= 0;
+            string shot = Value(args, "--shot");
+            CodexSettings.Load();
             var store = CardStore.Load(dataPath);
+            if (customData == null && shot == null)
+            {
+                string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "LuguanWang", "codex", "client-zhCN.json");
+                var sync = new ClientCardSync(dataPath, store, cache);
+                store.ClientSync = sync;
+                app.Startup += (s, e) => _ = sync.CheckAsync();
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
+                timer.Tick += (s, e) => _ = sync.CheckAsync();
+                app.Exit += (s, e) => timer.Stop();
+                timer.Start();
+            }
             var art = new ArtLoader(
                 Value(args, "--art") ?? DefaultArtRoot(),
                 Value(args, "--art-cache") ?? Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                     "LuguanWang", "art"),
-                Array.IndexOf(args, "--offline") >= 0);
+                offline);
 
-            string shot = Value(args, "--shot");
             bool hudMode = shot == null && Array.IndexOf(args, "--nofloat") < 0;
 
             // ── docked mode: --nofloat, and every --shot run (a render capture needs a plain
@@ -427,7 +689,8 @@ namespace LuguanWang
                 // types and the turn, without a running client. Given, the live reader's reports
                 // are ignored.
                 string fake = Value(args, "--fake-match");
-                if (int.TryParse(fake, out int fakeTurn)) window.Panel.SetFakeMatch(fakeTurn, Value(args, "--banned"));
+                if (int.TryParse(fake, out int fakeTurn)) window.Panel.SetFakeMatch(fakeTurn, Value(args, "--banned"),
+                    Array.IndexOf(args, "--watch-demo-viewer") >= 0);
 
                 if (shot != null)
                 {
@@ -498,13 +761,15 @@ namespace LuguanWang
             panel.ShowRivals = false;   // the left strip already carries the lobby's heroes
             ApplyPanelArgs(args, panel);
             var hud = new MatchHud(store, art, panel);
-            app.Exit += (s, e) => hud.Dispose();
+            app.Exit += (s, e) => { hud.Dispose(); LuguanWang.Game.BattleArchive.Drain(); };
 
             if (int.TryParse(Value(args, "--fake-match"), out int turn))
             {
-                panel.SetFakeMatch(turn, Value(args, "--banned"));
+                panel.SetFakeMatch(turn, Value(args, "--banned"), Array.IndexOf(args, "--watch-demo-viewer") >= 0);
                 hud.UseFake = true;
                 if (Array.IndexOf(args, "--demo") >= 0) hud.Demo = true;   // blocks on the desktop
+                if (Array.IndexOf(args, "--watch-demo") >= 0 || Array.IndexOf(args, "--watch-demo-viewer") >= 0)
+                { hud.Demo = true; hud.WatchDemo = true; }
                 if (Array.IndexOf(args, "--demo-board") >= 0) hud.DemoShowWarband = true;
                 string hudShot = Value(args, "--hud-shot");
                 if (hudShot != null && hud.Demo) hud.ShotPath = hudShot;   // demo self-check: screenshot and quit

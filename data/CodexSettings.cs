@@ -17,6 +17,7 @@ namespace LuguanWang.Data
         /// <summary>How the compact strip draws its wall: "list" (one row per card, text beside
         /// the art) or "card" (a grid of orig-art tiles with the name under each).</summary>
         public static string View = "list";
+        internal static string HearthstoneFolder;
 
         /// <summary>Whether hovering a row or tile pops the full-card preview beside it.</summary>
         public static bool Preview = true;
@@ -69,8 +70,105 @@ namespace LuguanWang.Data
         public static double? HudHeroesX, HudHeroesY;
         public static double? HudScoreX, HudScoreY;
         public static double? HudStatsX, HudStatsY;
+        private static double? HudDisconnectX, HudDisconnectY;
         public static double? HudEffectsX, HudEffectsY;
         public static double? HudPillX, HudPillY;
+        // Null display follows the game. Otherwise offsets are local to the selected work area.
+        internal sealed record CodexAnchor(string Display, bool Right, double Inset, double Top);
+        internal static CodexAnchor Dock;
+        public static double? HudTrackingX, HudTrackingY;
+        public static double? HudLineupX, HudLineupY;
+        public static double? HudHistoryX, HudHistoryY;
+        public static double? HudPredictionX, HudPredictionY;
+        public static bool ShowDisconnect { get; private set; } = true;
+        /// <summary>Keep the compact HUD controls in one stable group instead of their
+        /// individual game anchored positions.</summary>
+        public static bool FixedHudLayout { get; private set; }
+        public static event Action HudLayoutChanged;
+        public static void SetFixedHudLayout(bool fixedLayout)
+        {
+            if (FixedHudLayout == fixedLayout) return;
+            FixedHudLayout = fixedLayout;
+            Save();
+            HudLayoutChanged?.Invoke();
+        }
+        public static event Action DisconnectVisibilityChanged;
+        public static void SetShowDisconnect(bool visible)
+        {
+            if (visible == ShowDisconnect) return;
+            ShowDisconnect = visible;
+            Save();
+            DisconnectVisibilityChanged?.Invoke();
+        }
+        internal static string BattleDirectory { get; private set; }
+        internal static void SetBattleDirectory(string folder) { BattleDirectory=folder; Save(); }
+        public static bool CombatPrediction { get; private set; } = true;
+        internal static bool RecruitKeysEnabled { get; private set; }
+        internal static void SetRecruitKeys(bool on) { RecruitKeysEnabled = on; Save(); }
+        internal static readonly string[] RecruitActions = ["刷新", "冻结", "升本", "悬停追踪", "悬停购买", "悬停出售"];
+        private static int[] recruitKeys = [0x70, 0x71, 0x74, 0x78, 0x79, 0x7A];
+        internal static IReadOnlyList<int> RecruitKeys => recruitKeys;
+        internal static bool AllowedRecruitKey(int key) =>
+            key is 0 or 5 or 6 or (>= 0x70 and <= 0x7B and not (0x72 or 0x73 or 0x75 or 0x76 or 0x77)) or (>= 0x60 and <= 0x69);
+        internal static bool TryRecruitBindings(JsonElement bindings,out int[] parsed)
+        {
+            parsed = new int[RecruitActions.Length];
+            int count = bindings.GetArrayLength();
+            if (count != 4 && count != parsed.Length) return false;
+            var used = new HashSet<int>();
+            int i=0;
+            foreach (var entry in bindings.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Number || !entry.TryGetInt32(out int vk)) return false;
+                if (vk is 0x75 or 0x76) vk = -1; // signal wheel owns F6/F7
+                else if (!AllowedRecruitKey(vk) || (vk!=0 && !used.Add(vk))) return false;
+                parsed[i++]=vk;
+            }
+            for (i=0; i<parsed.Length; i++)
+            {
+                if (i<count && parsed[i]!=-1) continue;
+                int preferred = i switch { 3=>0x78, 4=>0x79, 5=>0x7A, _=>0 };
+                parsed[i]=preferred!=0 && used.Add(preferred) ? preferred : 0;
+            }
+            return true;
+        }
+
+        internal static bool SetRecruitKey(int index, int key)
+        {
+            if (!AllowedRecruitKey(key) || (key != 0 && recruitKeys[index] != key && Array.IndexOf(recruitKeys,key)>=0))
+                return false;
+            recruitKeys[index] = key;
+            Save();
+            return true;
+        }
+
+        internal static int TrackModifier { get; private set; } = 4;
+        internal static void SetTrackModifier(int modifier) { TrackModifier = modifier; Save(); }
+        internal static bool PositionAdvice { get; private set; } = true;
+        internal static void SetPositionAdvice(bool on)
+        {
+            PositionAdvice=on; Save(); CombatPredictionChanged?.Invoke();
+        }
+        public static event Action CombatPredictionChanged;
+        public static void SetCombatPrediction(bool enabled)
+        {
+            if (enabled == CombatPrediction) return;
+            CombatPrediction = enabled;
+            Save();
+            CombatPredictionChanged?.Invoke();
+        }
+        private static readonly List<string> Tracking = new();
+        internal static IReadOnlyList<string> TrackedMinions => Tracking;
+        internal static event Action TrackingChanged;
+
+        internal static void ToggleTracking(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            if (!Tracking.Remove(id)) Tracking.Add(id);
+            Save();
+            TrackingChanged?.Invoke();
+        }
+
         private static readonly Dictionary<string, double[]> EffectPositions =
             new Dictionary<string, double[]>(StringComparer.Ordinal);
 
@@ -89,6 +187,8 @@ namespace LuguanWang.Data
             {
                 if (!File.Exists(Path)) return;
                 using var doc = JsonDocument.Parse(File.ReadAllText(Path));
+                if (doc.RootElement.TryGetProperty("hearthstoneFolder", out var folder) && folder.ValueKind == JsonValueKind.String)
+                    HearthstoneFolder = folder.GetString();
                 if (doc.RootElement.TryGetProperty("view", out var v))
                 {
                     string view = v.GetString();
@@ -142,8 +242,49 @@ namespace LuguanWang.Data
                 LoadPosition(doc.RootElement, "heroes", out HudHeroesX, out HudHeroesY);
                 LoadPosition(doc.RootElement, "score", out HudScoreX, out HudScoreY);
                 LoadPosition(doc.RootElement, "stats", out HudStatsX, out HudStatsY);
+                LoadPosition(doc.RootElement, "disconnect", out HudDisconnectX, out HudDisconnectY);
                 LoadPosition(doc.RootElement, "effects", out HudEffectsX, out HudEffectsY);
                 LoadPosition(doc.RootElement, "pill", out HudPillX, out HudPillY);
+                if (doc.RootElement.TryGetProperty("codexDock", out var dock) && dock.ValueKind == JsonValueKind.Object)
+                {
+                    try
+                    {
+                        var anchor = dock.Deserialize<CodexAnchor>();
+                        if (double.IsFinite(anchor.Inset) && double.IsFinite(anchor.Top)) Dock = anchor;
+                    }
+                    catch (JsonException) { }
+                }
+                LoadPosition(doc.RootElement, "lineup", out HudLineupX, out HudLineupY);
+                LoadPosition(doc.RootElement, "tracking", out HudTrackingX, out HudTrackingY);
+                LoadPosition(doc.RootElement, "history", out HudHistoryX, out HudHistoryY);
+                LoadPosition(doc.RootElement, "prediction", out HudPredictionX, out HudPredictionY);
+                if (doc.RootElement.TryGetProperty("showDisconnect", out var show) &&
+                    show.ValueKind is JsonValueKind.True or JsonValueKind.False) ShowDisconnect = show.GetBoolean();
+                if (doc.RootElement.TryGetProperty("fixedHudLayout", out var fixedHud) &&
+                    fixedHud.ValueKind is JsonValueKind.True or JsonValueKind.False) FixedHudLayout = fixedHud.GetBoolean();
+                if (doc.RootElement.TryGetProperty("battleDirectory", out var storage) && storage.ValueKind == JsonValueKind.String &&
+                    System.IO.Path.IsPathFullyQualified(storage.GetString())) BattleDirectory=storage.GetString();
+                if (doc.RootElement.TryGetProperty("recruitKeys",out var bindings) &&
+                    bindings.ValueKind == JsonValueKind.Array && TryRecruitBindings(bindings,out var parsed))
+                {
+                    recruitKeys = parsed;
+                    RecruitKeysEnabled = doc.RootElement.TryGetProperty("recruitKeysEnabled",out var enabledKeys)
+                        && enabledKeys.ValueKind == JsonValueKind.True;
+                }
+                if (doc.RootElement.TryGetProperty("trackModifier",out var mod) && mod.ValueKind==JsonValueKind.Number &&
+                    mod.TryGetInt32(out int key) && key is 0 or 1 or 2 or 4)
+                {
+                    // Migrate the old Alt default once; future explicit Alt choices must stick.
+                    TrackModifier = key == 1 && !doc.RootElement.TryGetProperty("trackModifierVersion", out _) ? 4 : key;
+                }
+                if (doc.RootElement.TryGetProperty("positionAdvice",out var advice) &&
+                    advice.ValueKind is JsonValueKind.True or JsonValueKind.False) PositionAdvice=advice.GetBoolean();
+                if (doc.RootElement.TryGetProperty("combatPrediction", out var predict) &&
+                    predict.ValueKind is JsonValueKind.True or JsonValueKind.False) CombatPrediction = predict.GetBoolean();
+                if (doc.RootElement.TryGetProperty("trackedMinions", out var tracked) && tracked.ValueKind == JsonValueKind.Array)
+                    foreach (var item in tracked.EnumerateArray())
+                        if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } id
+                            && !Tracking.Contains(id)) Tracking.Add(id);
                 if (doc.RootElement.TryGetProperty("effectPositions", out var positions)
                     && positions.ValueKind == JsonValueKind.Object)
                     foreach (var entry in positions.EnumerateObject())
@@ -170,6 +311,7 @@ namespace LuguanWang.Data
                 string json = JsonSerializer.Serialize(new
                 {
                     view = View,
+                    hearthstoneFolder = HearthstoneFolder,
                     preview = Preview,
                     tier = LastTier,
                     columnsMinion = ColumnsMinion,
@@ -184,8 +326,21 @@ namespace LuguanWang.Data
                     heroes = new { x = HudHeroesX, y = HudHeroesY },
                     score = new { x = HudScoreX, y = HudScoreY },
                     stats = new { x = HudStatsX, y = HudStatsY },
+                    disconnect = new { x = HudDisconnectX, y = HudDisconnectY },
                     effects = new { x = HudEffectsX, y = HudEffectsY },
                     pill = new { x = HudPillX, y = HudPillY },
+                    codexDock = Dock,
+                    lineup = new { x = HudLineupX, y = HudLineupY },
+                    tracking = new { x = HudTrackingX, y = HudTrackingY },
+                    history = new { x = HudHistoryX, y = HudHistoryY },
+                    prediction = new { x = HudPredictionX, y = HudPredictionY },
+                    showDisconnect = ShowDisconnect,
+                    fixedHudLayout = FixedHudLayout,
+                    battleDirectory = BattleDirectory,
+                    combatPrediction = CombatPrediction,
+                    recruitKeysEnabled = RecruitKeysEnabled, recruitKeys,
+                    trackModifierVersion = 2, trackModifier = TrackModifier, positionAdvice = PositionAdvice,
+                    trackedMinions = Tracking,
                     effectPositions = EffectPositions
                 });
                 File.WriteAllText(Path, json);
@@ -211,8 +366,13 @@ namespace LuguanWang.Data
                 case "heroes": px = HudHeroesX; py = HudHeroesY; break;
                 case "score": px = HudScoreX; py = HudScoreY; break;
                 case "stats": px = HudStatsX; py = HudStatsY; break;
+                case "disconnect": px = HudDisconnectX; py = HudDisconnectY; break;
                 case "effects": px = HudEffectsX; py = HudEffectsY; break;
                 case "pill": px = HudPillX; py = HudPillY; break;
+                case "lineup": px = HudLineupX; py = HudLineupY; break;
+                case "tracking": px = HudTrackingX; py = HudTrackingY; break;
+                case "history": px = HudHistoryX; py = HudHistoryY; break;
+                case "prediction": px = HudPredictionX; py = HudPredictionY; break;
             }
             x = px ?? 0;
             y = py ?? 0;
@@ -233,8 +393,13 @@ namespace LuguanWang.Data
                 case "heroes": HudHeroesX = x; HudHeroesY = y; break;
                 case "score": HudScoreX = x; HudScoreY = y; break;
                 case "stats": HudStatsX = x; HudStatsY = y; break;
+                case "disconnect": HudDisconnectX = x; HudDisconnectY = y; break;
                 case "effects": HudEffectsX = x; HudEffectsY = y; break;
                 case "pill": HudPillX = x; HudPillY = y; break;
+                case "lineup": HudLineupX = x; HudLineupY = y; break;
+                case "tracking": HudTrackingX = x; HudTrackingY = y; break;
+                case "history": HudHistoryX = x; HudHistoryY = y; break;
+                case "prediction": HudPredictionX = x; HudPredictionY = y; break;
                 default: return;
             }
             Save();

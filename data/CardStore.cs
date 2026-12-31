@@ -8,7 +8,7 @@ using LuguanWang.Diag;
 namespace LuguanWang.Data
 {
     /// <summary>
-    /// The card list, read once from the snapshot next to the exe.
+    /// The card list loaded from the bundled snapshot or a validated local sync cache.
     ///
     /// System.Text.Json rather than Newtonsoft: same file, roughly a third of the time and a
     /// fraction of the allocations, because it reads UTF-8 bytes instead of transcoding to strings
@@ -23,6 +23,26 @@ namespace LuguanWang.Data
 
         public IReadOnlyList<Card> All { get; private set; } = Array.Empty<Card>();
         public string LoadInfo { get; private set; } = "(not loaded)";
+
+        internal ClientCardSync ClientSync { get; set; }
+
+        internal event Action CardsChanged;
+        private IReadOnlyDictionary<string, string> _historyNames;
+        internal string HistoryName(string id) => !string.IsNullOrEmpty(id) && _historyNames != null &&
+            _historyNames.TryGetValue(id, out var name) ? name : null;
+
+        // Synchronization publishes on the UI dispatcher. Existing card instances are never mutated.
+        internal void ReplaceCards(IReadOnlyList<Card> cards, IReadOnlyDictionary<string, string> historyNames = null)
+        {
+            _historyNames = historyNames;
+            All = cards;
+            LoadInfo = cards.Count + " cards from local Hearthstone data";
+            _byExternal = null;
+            _giftConds = null;
+            _companions = null;
+            _powers = null;
+            CardsChanged?.Invoke();
+        }
 
         public static CardStore Load(string path)
         {
@@ -144,6 +164,7 @@ namespace LuguanWang.Data
         {
             public string Name { get; set; }
             public string En { get; set; }
+            public int Min { get; set; }
             public string Cond { get; set; }
             public string Text { get; set; }
         }
@@ -177,12 +198,12 @@ namespace LuguanWang.Data
                 var rows = JsonSerializer.Deserialize<List<GiftRow>>(File.ReadAllBytes(path),
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new List<GiftRow>();
 
-                var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var byName = new Dictionary<(string, int), string>();
                 var byText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var row in rows)
                 {
                     if (string.IsNullOrEmpty(row?.Cond)) continue;
-                    if (!string.IsNullOrEmpty(row.Name)) byName[row.Name] = row.Cond;
+                    if (!string.IsNullOrEmpty(row.Name)) byName[(row.Name, row.Min)] = row.Cond;
                     if (!string.IsNullOrEmpty(row.Text)) byText[row.Text.Trim()] = row.Cond;
                 }
 
@@ -190,9 +211,16 @@ namespace LuguanWang.Data
                 {
                     if (!card.IsDarkGift) continue;
                     string cond = null;
-                    if (!string.IsNullOrEmpty(card.Name)) byName.TryGetValue(card.Name, out cond);
+                    if (!string.IsNullOrEmpty(card.Name)) byName.TryGetValue((card.Name, card.GiftMinTurn ?? 0), out cond);
                     if (cond == null && !string.IsNullOrEmpty(card.PlainText))
                         byText.TryGetValue(card.PlainText.Trim(), out cond);
+                    cond = card.ExternalId switch
+                    {
+                        "BG36_MidGameEffect_000t78" => "发动随从",
+                        "BG36_MidGameEffect_000t88" => "本局已弃牌，效果随弃牌数变化",
+                        "BG36_MidGameEffect_000t14" => "一星、无发动效果的随从",
+                        _ => cond == "普通" ? "任意随从" : cond
+                    };
                     if (cond != null) map[card.Id] = cond;
                 }
 

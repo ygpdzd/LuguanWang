@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using LuguanWang.Data;
@@ -54,17 +56,10 @@ namespace LuguanWang.Art
         private readonly string _origDir;
         private readonly bool _offline;
         private static readonly HttpClient Http = CreateHttp();
-        private readonly HashSet<int> _unfetchable = new HashSet<int>();
-        private readonly HashSet<int> _fetching = new HashSet<int>();
         private readonly Dictionary<int, (string Path, bool Chinese)> _paths =
             new Dictionary<int, (string Path, bool Chinese)>();
         private readonly Dictionary<int, string> _goldPaths = new Dictionary<int, string>();
-        private readonly HashSet<int> _goldFetching = new HashSet<int>();
-        private readonly HashSet<int> _goldUnfetchable = new HashSet<int>();
         private readonly Dictionary<int, string> _origPaths = new Dictionary<int, string>();
-        private readonly HashSet<int> _origUnfetchable = new HashSet<int>();
-        private readonly HashSet<int> _origFetching = new HashSet<int>();
-        private int _origFailed;
         private readonly Dictionary<string, BitmapSource> _cache = new Dictionary<string, BitmapSource>();
         private readonly LinkedList<string> _lru = new LinkedList<string>();
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(GateSlots);
@@ -80,6 +75,18 @@ namespace LuguanWang.Art
         private readonly ConcurrentDictionary<string, SixLabors.ImageSharp.Rectangle> _painted =
             new ConcurrentDictionary<string, SixLabors.ImageSharp.Rectangle>();
         private const int MaxWarmPerCall = 120;
+        private readonly ConcurrentDictionary<string, Card> _artOnlyCards = new(StringComparer.OrdinalIgnoreCase);
+        private int _nextArtOnlyId;
+
+        public Card ArtOnlyCard(string externalId)
+        {
+            if (string.IsNullOrEmpty(externalId) || !System.Text.RegularExpressions.Regex.IsMatch(externalId, @"\A[A-Za-z0-9_]+\z"))
+                return null;
+            return _artOnlyCards.GetOrAdd(externalId, id => new Card
+            {
+                Id = Interlocked.Decrement(ref _nextArtOnlyId), ExternalId = id
+            });
+        }
 
         public ArtLoader(string root, string fetched = null, bool offline = false)
         {
@@ -108,10 +115,10 @@ namespace LuguanWang.Art
             var handler = new SocketsHttpHandler
             {
                 MaxConnectionsPerServer = 12,
-                ConnectTimeout = TimeSpan.FromSeconds(4),
+                ConnectTimeout = TimeSpan.FromSeconds(8),
                 PooledConnectionLifetime = TimeSpan.FromMinutes(5)
             };
-            var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(7) };
+            var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("LuguanWang/0.9");
             return client;
         }
@@ -144,10 +151,24 @@ namespace LuguanWang.Art
         public Task<BitmapSource> GetGoldenAsync(Card card, int pixelWidth, CancellationToken cancel) =>
             GetCoreAsync(card, pixelWidth, true, cancel);
 
+        // Full renders have baked-in text. For changed cards, use only their painting and
+        // compose the face with current client data. Never substitute a normal face for gold.
+        public async Task<(BitmapSource Bitmap, bool Illustrated)> GetFaceAsync(Card card, int width,
+            bool golden, CancellationToken cancel)
+        {
+            if (!card.UseLiveText && (!golden || card.OfficialImageGold != null || card.GoldenText == null))
+            {
+                var face = await GetCoreAsync(card, width, golden, cancel).ConfigureAwait(false);
+                if (face != null) return (face, false);
+            }
+            return (await GetArtAsync(card, width, cancel).ConfigureAwait(false), true);
+        }
+
         /// <summary>Whether the pack carries a golden render for this card — the hover preview
         /// asks before it promises a 金色 pane. Uses the same cached path probe the golden decode
         /// does, so the answer never disagrees with what GetGoldenAsync returns.</summary>
-        public bool HasGolden(Card card) => GoldenPathOf(card) != null;
+        public bool HasGolden(Card card) => card.GoldenText != null || card.GoldenAttack != null || GoldenPathOf(card) != null
+            || (!_offline && (!string.IsNullOrEmpty(card.OfficialImageGold) || !string.IsNullOrEmpty(card.ImageGold)));
 
         /// <summary>
         /// The inner art of the card — the illustration only, no frame, no printed text — for the
@@ -181,7 +202,7 @@ namespace LuguanWang.Art
                 {
                     if (card == null || string.IsNullOrEmpty(card.ExternalId)) continue;
                     if (_origPaths.TryGetValue(card.Id, out var known) && known != null) continue;
-                    if (_origUnfetchable.Contains(card.Id) || !_warmQueued.Add(card.Id)) continue;
+                    if (CoolingDown(card.Id, Kind.Original) || !_warmQueued.Add(card.Id)) continue;
                     queue.Add(card);
                     if (queue.Count >= MaxWarmPerCall) break;
                 }
@@ -220,7 +241,7 @@ namespace LuguanWang.Art
         }
 
         private async Task<BitmapSource> GetCoreAsync(Card card, int pixelWidth, bool golden, CancellationToken cancel,
-            bool cropArt = false, bool warm = false)
+            bool cropArt = false, bool warm = false, bool retry = true)
         {
             int id = card.Id;
             // Quantised to 32px: layout hands out widths like 301.6 and 302.0 for the same screen,
@@ -232,49 +253,40 @@ namespace LuguanWang.Art
             if (golden)
             {
                 path = GoldenPathOf(card);
-                if (path == null) return null;
-                // A printed English card is misleading in the Chinese codex. Until the Chinese
-                // render arrives, let the caller show its localized text placeholder.
-                string zh = Path.Combine(_fetched, card.Id + "_full_g.webp");
-                if (!string.Equals(path, zh, StringComparison.OrdinalIgnoreCase))
-                {
-                    _ = FetchGoldenAsync(card);
-                    return null;
-                }
+                string local = _fetched == null ? null : Path.Combine(_fetched, card.Id + "_full_g.webp");
+                string official = OfficialRenderPath(card, golden: true);
+                if (path == null || (path != official && (path != local || (official != null && CanTryOfficial(card.OfficialImageGold)))))
+                    _ = FetchAsync(card, Kind.Gold);
+                // Show any cached Chinese render while the newer render downloads.
+                if (path == null || (path != official && path != local)) return null;
             }
             else if (cropArt)
             {
-                // Frameless original first: the illustration texture, exactly as the game drew it.
                 path = OrigPathOf(card);
-                if (path == null && !_offline && !string.IsNullOrEmpty(card.ExternalId))
-                    path = await FetchOrigAsync(card, cancel).ConfigureAwait(false);
-                if (path != null)
+                if (path == null)
                 {
-                    // A frameless original is already the illustration: no card frame to crop
-                    // away. Without this, Decode would apply ArtWindow to the 512x512 painting
-                    // and keep only the middle third of it — which looked like a different,
-                    // "half" picture in the oval.
-                    origArt = true;
+                    string fallback = PathOf(card, out _) ?? GoldenPathOf(card);
+                    if (!_offline && !string.IsNullOrEmpty(card.ExternalId))
+                    {
+                        var download = FetchAsync(card, Kind.Original);
+                        if (fallback == null || warm)
+                            path = await download.WaitAsync(cancel).ConfigureAwait(false);
+                    }
+                    if (path == null)
+                    {
+                        cropped = true;
+                        path = fallback ?? await FetchAsync(card, Kind.Face).WaitAsync(cancel).ConfigureAwait(false);
+                    }
                 }
-                else
-                {
-                    // No original for this card: fall back to cropping the art window out of the
-                    // framed render, so the thumb still shows a picture.
-                    cropped = true;
-                    path = PathOf(card, out bool chinese);
-                    if (!chinese) _ = FetchAsync(card, CancellationToken.None);
-                }
+                origArt = !cropped;
             }
             else
             {
                 // The card face contains printed language. Keep the Chinese text placeholder
                 // visible until the Chinese render is ready, including when offline.
                 path = PathOf(card, out bool chinese);
-                if (!chinese)
-                {
-                    _ = FetchAsync(card, CancellationToken.None);
-                    return null;
-                }
+                if (!chinese || NeedsOfficialRender(card, path)) _ = FetchAsync(card, Kind.Face);
+                if (!chinese) return null;
             }
             if (path == null) return null;
 
@@ -283,7 +295,8 @@ namespace LuguanWang.Art
             // it serves always share one cache entry, and a tile that swaps from the framed
             // fallback to the original never keeps decoding under the fallback's key.
             // "g" separates the golden render; "a"/"ao" separate cropped art from the original.
-            string key = id + (golden ? "g@" : cropArt ? (origArt ? "ao@" : "a@") : "@") + width;
+            string key = id + (golden ? "g@" : cropArt ? (origArt ? "ao@" : "a@") : "@") + width
+                + "|" + path;
 
             lock (_lock)
             {
@@ -305,10 +318,20 @@ namespace LuguanWang.Art
 
                 // Decode off the UI thread and off the caller's context: this is pure CPU work over
                 // bytes, and it is the only part of the pipeline that can take milliseconds.
-                var bitmap = await Task.Run(() => Decode(path, width, cropped, origArt), cancel).ConfigureAwait(false);
-                if (bitmap == null) return null;
-
-                lock (_lock)
+                var bitmap = await Task.Run(() => Decode(path, width, cropped, origArt, card.Tier == 7, card.IsCodexSpell), cancel).ConfigureAwait(false);
+                if (bitmap == null)
+                {
+                    // Ignore a broken cache entry without deleting the user's art pack. A
+                    // successful download makes that path eligible again, even in this session.
+                    _invalid[path] = 0;
+                    lock (_lock)
+                    {
+                        _paths.Remove(id);
+                        _goldPaths.Remove(id);
+                        _origPaths.Remove(id);
+                    }
+                }
+                else lock (_lock)
                 {
                     if (_cache.TryGetValue(key, out var raced)) return raced;   // someone else finished first
 
@@ -321,12 +344,42 @@ namespace LuguanWang.Art
                         _cache.Remove(oldest);
                     }
                 }
-                return bitmap;
+                if (bitmap != null) return bitmap;
             }
             finally
             {
                 gate.Release();
             }
+            return retry ? await GetCoreAsync(card, pixelWidth, golden, cancel, cropArt, warm, false)
+                .ConfigureAwait(false) : null;
+        }
+
+        private string OfficialRenderPath(Card card, bool golden = false)
+        {
+            string url = golden ? card.OfficialImageGold : card.OfficialImage;
+            if (string.IsNullOrEmpty(_fetched) || string.IsNullOrEmpty(url)) return null;
+            string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url)).AsSpan(0, 8));
+            return Path.Combine(_fetched, card.Id + (golden ? "_gold_" : "_card_") + hash + ".png");
+        }
+
+        private readonly ConcurrentDictionary<string, DateTime> _officialFailed = new(StringComparer.Ordinal);
+
+        private bool NeedsOfficialRender(Card card, string path) => !_offline && !string.IsNullOrEmpty(card.OfficialImage)
+            && path != OfficialRenderPath(card) && CanTryOfficial(card.OfficialImage);
+
+        private bool CanTryOfficial(string url) => !_officialFailed.TryGetValue(url, out var failed)
+            || DateTime.UtcNow - failed >= TimeSpan.FromMinutes(10);
+
+        private string UsableRender(string path)
+        {
+            if (path == null || _invalid.ContainsKey(path)) return null;
+            try
+            {
+                var file = new FileInfo(path);
+                if (file.Exists && file.Length > 0 && file.Length <= MaxFileBytes) return path;
+            }
+            catch { }
+            return null;
         }
 
         /// <summary>
@@ -354,6 +407,7 @@ namespace LuguanWang.Art
             }
 
             var candidates = new List<(string Path, bool Chinese)>();
+            if (OfficialRenderPath(card) is string official) candidates.Add((official, true));
             // The downloaded renders are read even when the session is offline: offline means "do not
             // fetch", not "forget what was fetched" — the old order made every offline run fall back
             // to the English pack for cards it had already downloaded in Chinese.
@@ -368,20 +422,21 @@ namespace LuguanWang.Art
             chinese = false;
             foreach (var candidate in candidates)
             {
-                try
-                {
-                    var info = new FileInfo(candidate.Path);
-                    if (info.Exists && info.Length <= MaxFileBytes && info.Length > 0)
-                    {
-                        found = candidate.Path;
-                        chinese = candidate.Chinese;
-                        break;
-                    }
-                }
-                catch { }
+                if (UsableRender(candidate.Path) == null) continue;
+                found = candidate.Path;
+                chinese = candidate.Chinese;
+                break;
             }
 
-            lock (_lock) _paths[id] = (found, chinese);
+            lock (_lock)
+            {
+                if (_paths.TryGetValue(id, out var resolved))
+                {
+                    chinese = resolved.Chinese;
+                    return resolved.Path;
+                }
+                _paths[id] = (found, chinese);
+            }
             return found;
         }
 
@@ -397,30 +452,14 @@ namespace LuguanWang.Art
                 if (_goldPaths.TryGetValue(card.Id, out var known)) return known;
             }
 
-            string found = null;
-            // A fetched Chinese golden render wins: the pack's _full_g files are English prints,
-            // and the preview's 金色 pane should read like the game the player is running.
-            try
-            {
-                string fetched = Path.Combine(_fetched, card.Id + "_full_g.webp");
-                var zh = new FileInfo(fetched);
-                if (zh.Exists && zh.Length > 0 && zh.Length <= MaxFileBytes) found = fetched;
-            }
-            catch { }
+            string found = UsableRender(OfficialRenderPath(card, golden: true));
+            if (found == null && _fetched != null)
+                found = UsableRender(Path.Combine(_fetched, card.Id + "_full_g.webp"));
 
             if (found == null && HasRoot)
-            {
-                try
-                {
-                    string candidate = Path.Combine(_root, card.Id + "_full_g.webp");
-                    var info = new FileInfo(candidate);
-                    if (info.Exists && info.Length > 0 && info.Length <= MaxFileBytes) found = candidate;
-                }
-                catch { }
-            }
+                found = UsableRender(Path.Combine(_root, card.Id + "_full_g.webp"));
 
-            lock (_lock) _goldPaths[card.Id] = found;
-            return found;
+            lock (_lock) return _goldPaths.TryGetValue(card.Id, out var resolved) ? resolved : _goldPaths[card.Id] = found;
         }
 
         /// <summary>
@@ -436,11 +475,12 @@ namespace LuguanWang.Art
             var queue = new List<Card>();
             foreach (var card in cards)
             {
-                if (card == null || string.IsNullOrEmpty(card.ImageGold)) continue;
-                lock (_lock) if (_goldUnfetchable.Contains(card.Id)) continue;
+                if (card == null || (string.IsNullOrEmpty(card.ImageGold) && string.IsNullOrEmpty(card.OfficialImageGold))) continue;
+                lock (_lock) if (CoolingDown(card.Id, Kind.Gold)) continue;
                 try
                 {
-                    if (File.Exists(Path.Combine(_fetched, card.Id + "_full_g.webp"))) continue;
+                    if (UsableRender(OfficialRenderPath(card, golden: true)
+                        ?? Path.Combine(_fetched, card.Id + "_full_g.webp")) != null) continue;
                 }
                 catch { }
                 queue.Add(card);
@@ -454,150 +494,138 @@ namespace LuguanWang.Art
                 foreach (var card in queue)
                 {
                     await gate.WaitAsync().ConfigureAwait(false);
-                    _ = FetchGoldenAsync(card).ContinueWith(_ => gate.Release());
+                    _ = FetchAsync(card, Kind.Gold).ContinueWith(_ => gate.Release());
                 }
             });
         }
 
-        /// <summary>
-        /// Fetches the Chinese golden render the pack lacks. Fired in the background the first
-        /// time a hover falls back to the English golden file; when it lands the cached key is
-        /// dropped and the next hover shows the Chinese print.
-        /// </summary>
-        private async Task FetchGoldenAsync(Card card)
-        {
-            if (_offline || string.IsNullOrEmpty(card.ImageGold)) return;
+        // Callers hold _lock. A transient failure must not blacklist a card until restart.
+        private bool CoolingDown(int id, Kind kind) =>
+            _retryAfter.TryGetValue((id, kind), out var until) && DateTime.UtcNow < until;
 
+        // Warm-up, wall, detail and hover can all ask for one file. Scrolling away
+        // cancels that tile's wait, not the download another view is depending on.
+        private Task<string> FetchAsync(Card card, Kind kind)
+        {
+            bool gold = kind == Kind.Gold;
+            string url = gold ? card.ImageGold : card.Image;
+            string official = gold ? card.OfficialImageGold : card.OfficialImage;
+            if (_offline || (kind == Kind.Original ? string.IsNullOrEmpty(card.ExternalId)
+                : string.IsNullOrEmpty(url) && string.IsNullOrEmpty(official))) return Task.FromResult<string>(null);
+            var key = (card.Id, kind);
             lock (_lock)
             {
-                if (_goldUnfetchable.Contains(card.Id) || !_goldFetching.Add(card.Id)) return;
-            }
-
-            string target = Path.Combine(_fetched, card.Id + "_full_g.webp");
-            string temp = target + ".part";
-            try
-            {
-                using (var response = await Http.GetAsync(SiteBase + card.ImageGold,
-                    HttpCompletionOption.ResponseHeadersRead, CancellationToken.None).ConfigureAwait(false))
+                if (_downloads.TryGetValue(key, out var existing)) return existing;
+                if (CoolingDown(card.Id, kind)) return Task.FromResult<string>(null);
+                return _downloads[key] = Task.Run(async () =>
                 {
-                    if (!response.IsSuccessStatusCode) throw new InvalidOperationException(response.StatusCode.ToString());
-
-                    byte[] bytes = await response.Content.ReadAsByteArrayAsync(CancellationToken.None).ConfigureAwait(false);
-                    if (bytes == null || bytes.Length < 512) throw new InvalidOperationException("short body");
-
-                    File.WriteAllBytes(temp, bytes);
-                    if (File.Exists(target)) File.Delete(target);
-                    File.Move(temp, target);
-                }
-
-                Interlocked.Increment(ref _fetches);
-                lock (_lock)
-                {
-                    _goldPaths[card.Id] = target;
-                    // The English golden is in the LRU under g@ keys: drop every size, or the next
-                    // hover would be handed the old picture and never see the Chinese one.
-                    var stale = _lru.Where(k => k.StartsWith(card.Id + "g@", StringComparison.Ordinal)).ToList();
-                    foreach (var key in stale)
+                    try
                     {
-                        _lru.Remove(key);
-                        _cache.Remove(key);
+                        for (int attempt = 0; ; attempt++)
+                        {
+                            try { return await FetchCoreAsync(card, kind).ConfigureAwait(false); }
+                            catch (Exception ex)
+                            {
+                                bool missing = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound };
+                                if (!missing && attempt == 0)
+                                {
+                                    await Task.Delay(600).ConfigureAwait(false);
+                                    continue;
+                                }
+                                lock (_lock) _retryAfter[key] = DateTime.UtcNow.AddSeconds(missing ? 600 : 20);
+                                if (Interlocked.Increment(ref _fetchFailed) <= 6)
+                                    Log.Write($"{kind} fetch failed {card.Id}: {ex.Message}");
+                                return null;
+                            }
+                        }
                     }
-                }
-                try { Fetched?.Invoke(card.Id); } catch { }
-            }
-            catch (Exception ex)
-            {
-                // A timeout or a dead connection is a "try again later", not a "never": only a
-                // real 404 bans the card, or one slow fetch would sentence it to English forever.
-                bool notFound = ex is InvalidOperationException ioe && ioe.Message.Contains("NotFound");
-                if (notFound)
-                    lock (_lock) _goldUnfetchable.Add(card.Id);
-                else if (Interlocked.Increment(ref _fetchFailed) <= 3)
-                    Log.Write("gold fetch failed " + card.Id + ": " + ex.Message);
-                try { File.Delete(temp); } catch { }
-            }
-            finally
-            {
-                lock (_lock) _goldFetching.Remove(card.Id);
+                    finally { lock (_lock) _downloads.Remove(key); }
+                });
             }
         }
 
-        /// <summary>
-        /// Fetches the Chinese render the cache does not have. The snapshot already carries the
-        /// site's path for it, so this is one GET and one file write; a card that fails is remembered
-        /// as unfetchable and falls back to whatever English art is on disk, which is what the wall
-        /// showed before this existed.
-        /// </summary>
-        private async Task<string> FetchAsync(Card card, CancellationToken cancel)
+        private async Task DownloadRenderAsync(string url, string target)
         {
-            if (_offline || string.IsNullOrEmpty(card.Image)) return null;
-
-            lock (_lock)
-            {
-                if (_unfetchable.Contains(card.Id) || !_fetching.Add(card.Id)) return null;
-            }
-
+            string temp = target + ".part";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            var cancel = timeout.Token;
+            bool official = url.StartsWith("https://d15f34w2p8l1cc.cloudfront.net/", StringComparison.Ordinal);
+            if (official && _officialFailed.TryGetValue(url, out var failed) && DateTime.UtcNow - failed < TimeSpan.FromMinutes(10))
+                throw new IOException("official image temporarily unavailable");
             try
             {
-                return await FetchCoreAsync(card, cancel).ConfigureAwait(false);
+                using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength > MaxFileBytes) throw new IOException("large card image");
+                await response.Content.LoadIntoBufferAsync(MaxFileBytes, cancel).ConfigureAwait(false);
+                byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
+                if (bytes.Length < 512 || Image.DetectFormat(bytes) == null) throw new IOException("invalid card image");
+                // A truncated image can still have a valid header. Do not publish a failed
+                // replacement over and over through Fetched when repairing a broken file.
+                if (_invalid.ContainsKey(target)) { using var check = Image.Load<Rgba32>(bytes); }
+                File.WriteAllBytes(temp, bytes);
+                File.Move(temp, target, overwrite: true);
+                _invalid.TryRemove(target, out _);
+                if (official) _officialFailed.TryRemove(url, out _);
             }
-            finally
+            catch
             {
-                lock (_lock) _fetching.Remove(card.Id);
+                if (official && !cancel.IsCancellationRequested) _officialFailed[url] = DateTime.UtcNow;
+                throw;
             }
+            finally { try { File.Delete(temp); } catch { } }
         }
 
-        private async Task<string> FetchCoreAsync(Card card, CancellationToken cancel)
+        private async Task<string> FetchCoreAsync(Card card, Kind kind)
         {
-
-            string target = Path.Combine(_fetched, card.Id + "_full.webp");
-            string temp = target + ".part";
-            try
+            string target;
+            if (kind == Kind.Original)
             {
-                using (var response = await Http.GetAsync(SiteBase + card.Image,
-                    HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false))
+                target = OrigCachePath(card);
+                if (UsableRender(target) != null)
                 {
-                    if (!response.IsSuccessStatusCode) throw new InvalidOperationException(response.StatusCode.ToString());
-
-                    byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
-                    if (bytes == null || bytes.Length < 512) throw new InvalidOperationException("short body");
-
-                    File.WriteAllBytes(temp, bytes);
-                    if (File.Exists(target)) File.Delete(target);
-                    File.Move(temp, target);
+                    lock (_lock) _origPaths[card.Id] = target;
+                    return target;
                 }
-
-                Interlocked.Increment(ref _fetches);
-                lock (_lock)
+                await DownloadRenderAsync(OrigArtBase + "/" + card.ExternalId + ".png", target).ConfigureAwait(false);
+            }
+            else
+            {
+                bool gold = kind == Kind.Gold;
+                string url = gold ? card.ImageGold : card.Image;
+                string official = gold ? card.OfficialImageGold : card.OfficialImage;
+                target = OfficialRenderPath(card, gold);
+                if (target != null)
                 {
-                    _paths[card.Id] = (target, true);
-                    // The English render is already in the LRU under the same key, so a tile asking
-                    // again would be handed the old picture and never update. Drop every size of it.
-                    var stale = _lru.Where(k => k.StartsWith(card.Id + "@", StringComparison.Ordinal)).ToList();
-                    foreach (var key in stale)
-                    {
-                        _lru.Remove(key);
-                        _cache.Remove(key);
-                    }
+                    try { await DownloadRenderAsync(official, target).ConfigureAwait(false); }
+                    catch (Exception) when (!string.IsNullOrEmpty(url)) { target = null; }
                 }
-                try { Fetched?.Invoke(card.Id); } catch { }
-                return target;
+                if (target == null)
+                {
+                    target = Path.Combine(_fetched, card.Id + (gold ? "_full_g.webp" : "_full.webp"));
+                    if (UsableRender(target) == null)
+                        await DownloadRenderAsync(SiteBase + url, target).ConfigureAwait(false);
+                }
             }
-            catch (OperationCanceledException)
+            Interlocked.Increment(ref _fetches);
+            lock (_lock)
             {
-                return null;   // scrolling away is not a failure; try again when it comes back
+                _retryAfter.Remove((card.Id, kind));
+                if (kind == Kind.Gold) _goldPaths[card.Id] = target;
+                else if (kind == Kind.Original) _origPaths[card.Id] = target;
+                else _paths[card.Id] = (target, true);
             }
-            catch (Exception ex)
-            {
-                if (Interlocked.Increment(ref _fetchFailed) <= 3) Log.Write("art fetch failed " + card.Id + ": " + ex.Message);
-                lock (_lock) _unfetchable.Add(card.Id);
-                try { File.Delete(temp); } catch { }
-                return null;
-            }
+            try { Fetched?.Invoke(card.Id); } catch { }
+            return target;
         }
 
         private int _fetches;
         private int _fetchFailed;
+        private enum Kind { Face, Gold, Original }
+        private readonly Dictionary<(int, Kind), Task<string>> _downloads = new();
+        private readonly Dictionary<(int, Kind), DateTime> _retryAfter = new();
+        private readonly ConcurrentDictionary<string, byte> _invalid = new(StringComparer.OrdinalIgnoreCase);
+
 
         /// <summary>Renders downloaded from the site this run — logged with the decode count.</summary>
         public int Fetches => Volatile.Read(ref _fetches);
@@ -617,6 +645,9 @@ namespace LuguanWang.Art
         /// once per card and remembered, like <see cref="PathOf"/> — a screen of thumbs probing the
         /// filesystem again on every pump pass would be a surprising amount of IO.
         /// </summary>
+        private string OrigCachePath(Card card) => Path.Combine(_origDir,
+            (card.Id < 0 ? "external_" + card.ExternalId : card.Id.ToString()) + "_orig.png");
+
         private string OrigPathOf(Card card)
         {
             lock (_lock)
@@ -624,71 +655,8 @@ namespace LuguanWang.Art
                 if (_origPaths.TryGetValue(card.Id, out var known)) return known;
             }
 
-            string found = null;
-            try
-            {
-                string candidate = Path.Combine(_origDir, card.Id + "_orig.png");
-                var info = new FileInfo(candidate);
-                if (info.Exists && info.Length > 0 && info.Length <= MaxFileBytes) found = candidate;
-            }
-            catch { }
-
-            lock (_lock) _origPaths[card.Id] = found;
-            return found;
-        }
-
-        /// <summary>
-        /// Fetches the frameless original from the HearthstoneJSON art pool by external id. A card
-        /// the pool has no art for is remembered as unfetchable, and the thumb falls back to the
-        /// cropped render — one 404 per card ever, not one per scroll.
-        /// </summary>
-        private async Task<string> FetchOrigAsync(Card card, CancellationToken cancel)
-        {
-            lock (_lock)
-            {
-                if (_origUnfetchable.Contains(card.Id) || !_origFetching.Add(card.Id)) return null;
-            }
-
-            string temp = null;
-            try
-            {
-                string target = Path.Combine(_origDir, card.Id + "_orig.png");
-                temp = target + ".part";
-                using (var response = await Http.GetAsync(OrigArtBase + "/" + card.ExternalId + ".png",
-                    HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false))
-                {
-                    if (!response.IsSuccessStatusCode) throw new InvalidOperationException(response.StatusCode.ToString());
-
-                    byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
-                    if (bytes == null || bytes.Length < 512) throw new InvalidOperationException("short body");
-                    File.WriteAllBytes(temp, bytes);
-                    if (File.Exists(target)) File.Delete(target);
-                    File.Move(temp, target);
-                }
-
-                lock (_lock) _origPaths[card.Id] = target;
-                try { Fetched?.Invoke(card.Id); } catch { }
-                return target;
-            }
-            catch (OperationCanceledException)
-            {
-                return null;
-            }
-            catch (Exception ex)
-            {
-                if (Interlocked.Increment(ref _origFailed) <= 3) Log.Write("orig art fetch failed " + card.Id + ": " + ex.Message);
-                lock (_lock)
-                {
-                    _origUnfetchable.Add(card.Id);
-                    _origPaths[card.Id] = null;
-                }
-                try { if (temp != null) File.Delete(temp); } catch { }
-                return null;
-            }
-            finally
-            {
-                lock (_lock) _origFetching.Remove(card.Id);
-            }
+            string found = UsableRender(OrigCachePath(card));
+            lock (_lock) return _origPaths.TryGetValue(card.Id, out var resolved) ? resolved : _origPaths[card.Id] = found;
         }
 
         /// <summary>
@@ -800,7 +768,7 @@ namespace LuguanWang.Art
             return _painted.GetOrAdd(key, _ => alpha ? OpaqueBounds(image) : PaintedBounds(image));
         }
 
-        private BitmapSource Decode(string path, int targetWidth, bool cropArt = false, bool origArt = false)
+        private BitmapSource Decode(string path, int targetWidth, bool cropArt = false, bool origArt = false, bool tierSeven = false, bool spell = false)
         {
             try
             {
@@ -819,10 +787,13 @@ namespace LuguanWang.Art
                     {
                         // Frame coordinates scale with whatever the file actually is, so a
                         // differently-sized render still crops to its own art window.
-                        int x = Math.Max(0, (int)Math.Round(image.Width * (double)ArtWindow.X / 512));
-                        int y = Math.Max(0, (int)Math.Round(image.Height * (double)ArtWindow.Y / 672));
-                        int w = Math.Min(image.Width - x, (int)Math.Round(image.Width * (double)ArtWindow.Width / 512));
-                        int h = Math.Min(image.Height - y, (int)Math.Round(image.Height * (double)ArtWindow.Height / 672));
+                        // Tier seven renders have a wider decorative rim around the portrait.
+                        var window = spell ? new SixLabors.ImageSharp.Rectangle(155, 141, 240, 170)
+                            : tierSeven ? new SixLabors.ImageSharp.Rectangle(102, 108, 308, 223) : ArtWindow;
+                        int x = Math.Max(0, (int)Math.Round(image.Width * (double)window.X / 512));
+                        int y = Math.Max(0, (int)Math.Round(image.Height * (double)window.Y / 672));
+                        int w = Math.Min(image.Width - x, (int)Math.Round(image.Width * (double)window.Width / 512));
+                        int h = Math.Min(image.Height - y, (int)Math.Round(image.Height * (double)window.Height / 672));
                         if (w > 8 && h > 8)
                             image.Mutate(op => op.Crop(new SixLabors.ImageSharp.Rectangle(x, y, w, h)));
                     }

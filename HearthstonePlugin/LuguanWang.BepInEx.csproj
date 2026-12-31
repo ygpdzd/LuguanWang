@@ -9,6 +9,26 @@
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.Game">
+      <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\Blizzard.T5.Game.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.Core">
+      <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\Blizzard.T5.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.ServiceLocator">
+      <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\Blizzard.T5.ServiceLocator.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(HearthstoneDir)\BepInEx\core\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="BepInEx">
       <HintPath>$(HearthstoneDir)\BepInEx\core\BepInEx.dll</HintPath>
       <Private>false</Private>
@@ -33,17 +53,5 @@
       <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="UnityEngine.InputModule">
-      <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\UnityEngine.InputModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.ImageConversionModule">
-      <HintPath>$(HearthstoneDir)\Hearthstone_Data\Managed\UnityEngine.ImageConversionModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="..\Assets\wood.png" Link="Assets\wood.png" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\Assets\goldbtn.png" Link="Assets\goldbtn.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -7,3 +7,5 @@ shots/
 .vs/
 publish/
 *.zip
+
+combat-engine/target/

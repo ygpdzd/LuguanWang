@@ -48,6 +48,16 @@ namespace LuguanWang.Overlay
             }
         }
 
+        // Window rectangles use physical pixels, independent of each monitor's DPI.
+        // Ignore invisible resize borders where maximized windows meet.
+        internal static bool Separate(Native.RECT game, Native.RECT other) =>
+            Math.Min(game.Right,other.Right)-Math.Max(game.Left,other.Left)<=12 ||
+            Math.Min(game.Bottom,other.Bottom)-Math.Max(game.Top,other.Top)<=12;
+
+        internal static bool Uncovered(IntPtr game, IntPtr foreground) =>
+            foreground==IntPtr.Zero || !Native.IsWindowVisible(foreground) || Native.IsIconic(foreground) ||
+            (Native.GetWindowRect(game,out var a) && Native.GetWindowRect(foreground,out var b) && Separate(a,b));
+
         private static bool IsAlive(IntPtr hwnd) => Native.IsWindowVisible(hwnd) || Native.IsIconic(hwnd);
 
         private IntPtr Scan()

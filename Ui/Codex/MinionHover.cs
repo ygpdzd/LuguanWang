@@ -14,9 +14,11 @@ namespace LuguanWang.Ui.Codex
     {
         public static ToolTip Build(MinionInfo mn, CardStore store)
         {
-            if (mn.Buffs.Count == 0) return null;
+            if (mn.Buffs.Count == 0 && !mn.Deity) return null;
             var details = new StackPanel { Width = 250 };
-            details.Children.Add(Line("获得的效果", 11, Skin.Accent, true, 0));
+            details.Children.Add(Line(mn.Deity ? "神明记录" : "获得的效果", 11, Skin.Accent, true, 0));
+            if (mn.Deity && mn.DeityProgress.HasValue)
+                details.Children.Add(Line("唤醒进度  " + mn.DeityProgress.Value, 11, Skin.Text));
             var effects = new StackPanel();
             foreach (var buff in mn.Buffs.OrderBy(b => b.EntityId))
             {

@@ -61,9 +61,10 @@ namespace LuguanWang.Ui.Codex
         private readonly Canvas _artCanvas;
         private readonly double _cw, _ch;       // the full canvas, rendered under this tile
         private CancellationTokenSource _cancel;
+        private bool _retryMissingArt;
 
         public BoardTile(Card card, ArtLoader art, double width, int? attack = null, int? health = null,
-            IEnumerable<string> keywords = null, bool golden = false)
+            IEnumerable<string> keywords = null, bool golden = false, bool compact = false)
         {
             _card = card;
             _art = art;
@@ -72,8 +73,8 @@ namespace LuguanWang.Ui.Codex
             // Keyword layers extend beyond the portrait and gems. Reserve their full bounds in
             // opponent boards; codex tiles keep the tighter crop used by the card wall.
             bool combat = keywords != null || golden;
-            double cropX = combat ? 29 : 74, cropY = combat ? 62 : 93;
-            double cropW = combat ? 272 : CropW, cropH = combat ? 328 : CropH;
+            double cropX = compact ? 51 : combat ? 29 : 74, cropY = combat ? 62 : 93;
+            double cropW = compact ? 228 : combat ? 272 : CropW, cropH = combat ? 328 : CropH;
             _cw = width * 307.0 / cropW;
             _ch = Math.Round(_cw * 404 / 307.0);
             Width = width;
@@ -114,13 +115,23 @@ namespace LuguanWang.Ui.Codex
                 Clip = new EllipseGeometry(new Point(cx, cy), rx, ry),
                 Background = Brushes.Transparent
             };
+            if (compact)
+                artClip.Children.Add(new TextBlock { Text = "?", Foreground = Skin.Muted, FontSize = 11,
+                    Width = 24, Height = 16, TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(cx - 12, cy - 8, 0, 0), IsHitTestVisible = false });
             artClip.Children.Add(_artCanvas);
             canvasGrid.Children.Add(artClip);
 
             if (active.Contains("潜行")) canvasGrid.Children.Add(Full(Load("stealth.png")));
             canvasGrid.Children.Add(Full(golden ? Load("frame-gold.png") : (_frame ??= Load("frame.png"))));
             if (active.Contains("复生")) canvasGrid.Children.Add(Full(Load("reborn.png")));
-            if (active.Contains("圣盾")) canvasGrid.Children.Add(Full(Load("divine-shield.png")));
+            if (active.Contains("圣盾"))
+            {
+                var shield = Full(Load("divine-shield.png"));
+                if (compact) { shield.RenderTransformOrigin = new Point(0.54, 0.5); shield.RenderTransform = new ScaleTransform(0.83, 1); }
+                canvasGrid.Children.Add(shield);
+            }
             if (active.Contains("坚韧")) canvasGrid.Children.Add(Full(Load("resilient.png")));
             canvasGrid.Children.Add(Full(_gemAttack ??= Load("gem-attack.png")));
             canvasGrid.Children.Add(Full(_gemHealth ??= Load("gem-health.png")));
@@ -130,8 +141,8 @@ namespace LuguanWang.Ui.Codex
             if (active.Contains("风怒") || active.Contains("超级风怒"))
                 AddWindfury(canvasGrid);
             // The numbers ride on the gems' measured centres, sized to the gem.
-            if ((attack ?? _card.Attack) is int atk) canvasGrid.Children.Add(Number(atk, AttackCx * _cw, (AttackCy + NumDy) * _ch));
-            if ((health ?? _card.Health) is int hp) canvasGrid.Children.Add(Number(hp, HealthCx * _cw, (HealthCy + NumDy) * _ch));
+            if ((attack ?? _card?.Attack) is int atk) canvasGrid.Children.Add(Number(atk, AttackCx * _cw, (AttackCy + NumDy) * _ch));
+            if ((health ?? _card?.Health) is int hp) canvasGrid.Children.Add(Number(hp, HealthCx * _cw, (HealthCy + NumDy) * _ch));
 
             Children.Add(canvasGrid);
         }
@@ -141,8 +152,15 @@ namespace LuguanWang.Ui.Codex
         /// <summary>Idempotent, like every tile's load: the pump may call it on every pass.</summary>
         public void Load()
         {
-            if (_artImage.Source != null || _cancel != null) return;
+            if (_card == null || _artImage.Source != null || _cancel != null) return;
             LoadCore();
+        }
+
+        public void RetryMissingArt()
+        {
+            if (_artImage.Source != null) return;
+            if (_cancel != null) _retryMissingArt = true;
+            else Load();
         }
 
         private async void LoadCore()
@@ -171,13 +189,23 @@ namespace LuguanWang.Ui.Codex
             }
             catch (OperationCanceledException) { }
             catch (Exception) { /* a tile that cannot load keeps its paper */ }
-            finally { _cancel = null; }
+            finally
+            {
+                if (_cancel?.Token == token)
+                {
+                    _cancel = null;
+                    bool retry = _retryMissingArt;
+                    _retryMissingArt = false;
+                    if (retry && IsLoaded && _artImage.Source == null) Load();
+                }
+            }
         }
 
         public void Unload()
         {
             _cancel?.Cancel();
             _cancel = null;
+            _retryMissingArt = false;
             _artImage.Source = null;
         }
 
@@ -185,8 +213,7 @@ namespace LuguanWang.Ui.Codex
         /// framed fallback: drop the old picture and take the one now in the loader's cache.</summary>
         public void Refresh()
         {
-            Unload();
-            Load();
+            if (_card != null) LoadCore();
         }
 
         private Image Full(ImageSource source)
@@ -267,15 +294,33 @@ namespace LuguanWang.Ui.Codex
             }
         }
 
+        private static string FormatNumber(int value)
+        {
+            if (Math.Abs((long)value) >= 1000000) return (value / 1000000d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "M";
+            if (Math.Abs((long)value) >= 1000) return (value / 1000d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "K";
+            return value.ToString();
+        }
+
         private OutlinedText Number(int value, double cx, double cy)
         {
             double gemPx = GemW * _cw;
-            var text = new OutlinedText(value.ToString(), Math.Max(11, Math.Round(gemPx * 0.64)))
+            string label = FormatNumber(value);
+            double size = _cw < 65 ? Math.Min(10, 18.0 / Math.Max(2, label.Length * 0.57)) : Math.Max(11, Math.Round(gemPx * 0.64));
+            var text = new OutlinedText(label, size)
             {
                 IsHitTestVisible = false
             };
             text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double w = text.DesiredSize.Width, h = text.DesiredSize.Height;
+            // Keep the two stat labels separate even for adjacent four-digit K/M numbers.
+            if (label.Length >= 4 && w > (HealthCx - AttackCx) * _cw - 2)
+            {
+                text = new OutlinedText(label, size * Math.Max(.55, ((HealthCx - AttackCx) * _cw - 3) / w))
+                    { IsHitTestVisible = false };
+                text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                w = text.DesiredSize.Width;
+                h = text.DesiredSize.Height;
+            }
             double left = cx - w / 2, top = cy - h / 2;
             // After measure the text may still be laid out by the parent; margins place it.
             text.HorizontalAlignment = HorizontalAlignment.Left;

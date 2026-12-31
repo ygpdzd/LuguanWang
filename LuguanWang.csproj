@@ -5,8 +5,8 @@
     driving the UI. .NET 9's WPF is the same XAML engine with a newer runtime under it —
     faster JIT, better GC, and none of the Framework-only dead ends.
 
-    One package, and it earns its place: WPF cannot decode WebP, which is the only format the
-    card art exists in, so ImageSharp does the decoding. Everything else the overlay needs
+    ImageSharp fills a gap: WPF cannot decode WebP, which is the only format the
+    card art exists in. AssetsTools.NET reads the client data bundle. Everything else the overlay needs
     (transparency, hotkeys, per-monitor DPI, a tray icon) is in the shared framework.
   -->
   <PropertyGroup>
@@ -38,12 +38,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AssetsTools.NET" Version="3.0.4" />
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.5" />
   </ItemGroup>
 
-  <!-- The card snapshot, the type icons and the tavern-tier shields ship next to the exe; nothing
-       is fetched at run time. -->
+  <!-- The fallback card snapshot, type icons and tavern-tier shields ship next to the exe. -->
   <ItemGroup>
+    <EmbeddedResource Include="combat-engine\src\golden-ids.tsv" LogicalName="Combat.GoldenIds" />
+    <None Update="data\combat-coverage.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="data\cards.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -53,6 +55,7 @@
     <None Update="data\tribes\*.jpg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Update="data\spells\*.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="data\tiers\*.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -61,8 +64,25 @@
     </None>
   </ItemGroup>
 
+  <!-- Build and package the Rust combat engine when the Rust toolchain is installed. -->
+  <Target Name="ProbeRustToolchain" BeforeTargets="Build;Publish">
+    <Exec Command="where.exe cargo" IgnoreExitCode="true" ConsoleToMSBuild="true">
+      <Output TaskParameter="ExitCode" PropertyName="RustCargoFound" />
+    </Exec>
+  </Target>
+  <Target Name="BuildRustCombatEngine" BeforeTargets="Build;Publish" DependsOnTargets="ProbeRustToolchain" Condition="'$(RustCargoFound)' == '0'">
+    <Exec Command="cargo build --manifest-path &quot;$(MSBuildProjectDirectory)\combat-engine\Cargo.toml&quot; --release --target x86_64-pc-windows-msvc" />
+  </Target>
+  <Target Name="CopyRustCombatEngineToOutput" AfterTargets="Build" Condition="'$(RustCargoFound)' == '0'">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\combat-engine\target\x86_64-pc-windows-msvc\release\luguan_combat.dll" DestinationFolder="$(OutDir)" />
+  </Target>
+  <Target Name="CopyRustCombatEngineToPublish" AfterTargets="Publish" Condition="'$(RustCargoFound)' == '0'">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\combat-engine\target\x86_64-pc-windows-msvc\release\luguan_combat.dll" DestinationFolder="$(PublishDir)" />
+  </Target>
+
   <!-- The plugin's own emblem: the 图鉴 pill and the codex's 收起 both wear it. -->
   <ItemGroup>
+    <EmbeddedResource Include="Assets\Pings\*.png" LogicalName="Pings.%(Filename).png" />
     <Resource Include="Assets\logo.png" />
     <Resource Include="Assets\wood.png" />
   </ItemGroup>

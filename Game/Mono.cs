@@ -458,6 +458,16 @@ namespace LuguanWang.Game
             }
         }
 
+        // Dictionary<reference, reference>: each entry has two ints, then the key and value.
+        public IEnumerable<long> ReferenceValues(long dict)
+        {
+            var bytes = Arr(Obj(dict, "_entries"), 24, 4096, out int n);
+            n = Math.Min(n, Int(dict, "_count"));
+            for (int i = 0; i < n; i++)
+                if (BitConverter.ToInt32(bytes, i * 24) >= 0)
+                    yield return BitConverter.ToInt64(bytes, i * 24 + 16);
+        }
+
         public string Describe()
         {
             return "root domain 0x" + RootDomain.ToString("X") + ", " + AssemblyCount + " assemblies; image 0x" + Image.ToString("X")

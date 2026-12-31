@@ -157,7 +157,7 @@ namespace LuguanWang.Overlay
             bool ours = foreground == _hwnd;
             bool gameHasIt = foreground == _game;
 
-            if (!gameHasIt && !( _interactive && ours))
+            if (!gameHasIt && !(_interactive && ours) && !GameLocator.Uncovered(_game,foreground))
             {
                 // Not foreground: hide, but not on the first frame. Alt-tabbing out and straight
                 // back in is faster than the window would take to re-show, and a flicker there is

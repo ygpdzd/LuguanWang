@@ -2,13 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Text.RegularExpressions;
@@ -120,7 +118,8 @@ namespace LuguanWang.Ui.Codex
         private readonly DispatcherTimer _hoverDelay;
         private FrameworkElement _hoverHost;
         private Card _hoverCard;
-        private CancellationTokenSource _ghostCancel;
+        private readonly List<CardTile> _previewTiles = new();
+        private Card _detailSource;
         private int _detailId;
 
         private readonly Grid _kindBox, _timewarpBox, _turnBox, _modeBox, _keywordBox, _tribeBox;
@@ -333,6 +332,7 @@ namespace LuguanWang.Ui.Codex
             // A picture that arrives after the fact is swapped into its tile rather than left for
             // the next rebuild: scrolling a set for the first time should not stay half English.
             _art.Fetched += OnArtFetched;
+            _store.CardsChanged += OnCardsChanged;
 
             // The live client, when there is one, is read once a second on its own thread and the
             // panel is told on the dispatcher, only when something moved. A --fake-match run takes
@@ -341,12 +341,27 @@ namespace LuguanWang.Ui.Codex
             {
                 _watcher = new MatchWatcher(
                     state => Dispatcher.BeginInvoke(new Action(() => OnMatchState(state)), DispatcherPriority.Background),
-                    message => Diag.Log.Write("codex match: " + message));
+                    message => Diag.Log.Write("codex match: " + message),
+                    (solo, duos) => Dispatcher.BeginInvoke(new Action(() => SetRatings(solo, duos))), _store);
                 _watcher.Start();
             }
 
             RefreshChips();
             Rebuild();
+        }
+
+        private void OnCardsChanged()
+        {
+            int openDetail = _detailId;
+            _summons = null;
+            RefreshChips();
+            Rebuild();
+            if (openDetail != 0)
+            {
+                var card = _store.All.FirstOrDefault(c => c.Id == openDetail);
+                if (card != null) ShowDetail(card);
+                else CloseDetail();
+            }
         }
 
         private void OnArtFetched(int id)
@@ -375,9 +390,9 @@ namespace LuguanWang.Ui.Codex
                     else if (tile is ArtThumb thumb) thumb.Refresh();
                 }
             }
-            // The hover may have opened while its Chinese render was still downloading.
-            if (_preview?.IsVisible == true && _hoverCard?.Id == id && _hoverHost != null)
-                ShowGhost();
+            foreach (var tile in _previewTiles)
+                if (tile.Card.Id == id) tile.Refresh();
+            if (_detailSource?.Id == id) LoadDetailArt(_detailSource);
         }
 
         // ------------------------------------------------------------------ ranks, hover, detail
@@ -560,75 +575,26 @@ namespace LuguanWang.Ui.Codex
         /// read, then the tokens the card summons. Bare images on a transparent window — no frame,
         /// no plate, no label, no background. The preview scales to the hovered monitor.
         /// </summary>
-        private async void ShowGhost()
+        private void ShowGhost()
         {
             if (!CodexSettings.Preview) return;
             var host = _hoverHost;
             var card = _hoverCard;
             if (host == null || card == null || _detail.Visibility == Visibility.Visible) return;
 
-            double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
             double paneWidth = CodexSettings.HoverWidth;
-            int pixels = (int)Math.Round(paneWidth * dpi);
-            double paneHeight = Math.Round(paneWidth * CardTile.Aspect);
             double tokenW = Math.Max(64, Math.Floor((paneWidth - 4) / 2));
-
-            _ghostCancel?.Cancel();
-            var cancel = new CancellationTokenSource();
-            _ghostCancel = cancel;
-
-            BitmapSource normal;
-            try { normal = await _art.GetAsync(card, pixels, cancel.Token); }
-            catch (Exception) { return; }
-
-            // The pointer may have moved on while the file was being read — that is not a failure,
-            // it is the common case, and nothing should be drawn for it.
-            if (cancel.IsCancellationRequested || _hoverHost != host
-                || _detail.Visibility == Visibility.Visible) return;
-
+            ClearPreviewTiles();
             var stack = EnsurePreview().Stack;
             stack.Children.Clear();
-
-            Grid MakePane(string version, BitmapSource bitmap, out Image image)
-            {
-                var pane = new Grid
-                {
-                    Width = paneWidth,
-                    Height = paneHeight
-                };
-                var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(24, 0, 24, 0) };
-                copy.Children.Add(new TextBlock { Text = version, FontSize = 12,
-                    Foreground = Skin.Muted, TextAlignment = TextAlignment.Center });
-                copy.Children.Add(new TextBlock { Text = card.Name, FontSize = 22,
-                    FontWeight = FontWeights.SemiBold, Foreground = Skin.Text,
-                    TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-                    Margin = new Thickness(0, 14, 0, 0) });
-                copy.Children.Add(new TextBlock { Text = card.PlainText, FontSize = 14,
-                    Foreground = Skin.Text, TextWrapping = TextWrapping.Wrap,
-                    TextAlignment = TextAlignment.Center,
-                    Margin = new Thickness(0, 18, 0, 0), MaxHeight = paneHeight * 0.45 });
-                pane.Children.Add(new Border { Background = Skin.SurfaceRaised,
-                    CornerRadius = new CornerRadius(8), Child = copy });
-                image = new Image { Stretch = Stretch.Uniform,
-                    SnapsToDevicePixels = true, Source = bitmap,
-                    Visibility = bitmap == null ? Visibility.Collapsed : Visibility.Visible };
-                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-                pane.Children.Add(image);
-                return pane;
-            }
-
-            // Normal first, golden beside it: two full-size cards with no chrome of any kind.
             bool hasGolden = _art.HasGolden(card);
             var pair = new StackPanel { Orientation = Orientation.Horizontal };
-            pair.Children.Add(MakePane("普通版本 · 中文卡图加载中", normal, out _));
-
+            pair.Children.Add(PreviewTile(card, paneWidth));
             if (hasGolden)
             {
-                var goldenPane = MakePane("金色版本 · 中文卡图加载中", null, out var goldenImage);
-                goldenPane.Margin = new Thickness(6, 0, 0, 0);
-                pair.Children.Add(goldenPane);
-                _ = LoadGoldenIntoAsync(goldenImage, card, pixels, cancel);
+                var gold = PreviewTile(card, paneWidth, golden: true);
+                gold.Margin = new Thickness(6, 0, 0, 0);
+                pair.Children.Add(gold);
             }
             stack.Children.Add(pair);
 
@@ -649,9 +615,9 @@ namespace LuguanWang.Ui.Codex
                     var kinStrip = new WrapPanel { Orientation = Orientation.Horizontal };
                     foreach (var member in kin)
                     {
-                        var kinTile = new CardTile(member, _art, tokenW) { Margin = new Thickness(0, 0, 4, 4) };
+                        var kinTile = PreviewTile(member, tokenW);
+                        kinTile.Margin = new Thickness(0, 0, 4, 4);
                         kinStrip.Children.Add(kinTile);
-                        kinTile.Load();   // the preview is click-through, so the pump never sees these
                     }
                     stack.Children.Add(kinStrip);
                 }
@@ -673,9 +639,9 @@ namespace LuguanWang.Ui.Codex
                 foreach (var token in tokens)
                 {
                     if (shown >= cap) break;
-                    var tile = new CardTile(token, _art, tokenW) { Margin = new Thickness(0, 0, 4, 4) };
+                    var tile = PreviewTile(token, tokenW);
+                    tile.Margin = new Thickness(0, 0, 4, 4);
                     strip.Children.Add(tile);
-                    tile.Load();   // the preview is click-through, so the pump never sees these
                     shown++;
                 }
                 if (strip.Children.Count > 0) stack.Children.Add(strip);
@@ -703,18 +669,18 @@ namespace LuguanWang.Ui.Codex
             EnsurePreview().ShowBeside(new Rect(screen, screenEnd), new Rect(areaStart, areaEnd));
         }
 
-        private async Task LoadGoldenIntoAsync(Image target, Card card, int pixels, CancellationTokenSource cancel)
+        private CardTile PreviewTile(Card card, double width, bool golden = false)
         {
-            try
-            {
-                var bitmap = await _art.GetGoldenAsync(card, pixels, cancel.Token);
-                if (bitmap != null && !cancel.IsCancellationRequested)
-                {
-                    target.Source = bitmap;
-                    target.Visibility = Visibility.Visible;
-                }
-            }
-            catch (Exception) { }
+            var tile = new CardTile(card, _art, width, golden) { IsHitTestVisible = false };
+            _previewTiles.Add(tile);
+            tile.Load();
+            return tile;
+        }
+
+        private void ClearPreviewTiles()
+        {
+            foreach (var tile in _previewTiles) tile.Unload();
+            _previewTiles.Clear();
         }
 
         /// <summary>Folds the preview away. Public to the window so folding the codex behind the
@@ -724,8 +690,7 @@ namespace LuguanWang.Ui.Codex
             _hoverDelay?.Stop();
             _hoverHost = null;
             _hoverCard = null;
-            _ghostCancel?.Cancel();
-            _ghostCancel = null;
+            ClearPreviewTiles();
             _preview?.HidePreview();
         }
 
@@ -759,6 +724,7 @@ namespace LuguanWang.Ui.Codex
         {
             if (card == null) return;
             HideGhost();
+            _detailSource = card;
             _detailId = card.Id;
             _detailCard.Child = Sheet(card);
             _detail.Visibility = Visibility.Visible;
@@ -769,6 +735,7 @@ namespace LuguanWang.Ui.Codex
         {
             _detail.Visibility = Visibility.Collapsed;
             _detailCard.Child = null;
+            _detailSource = null;
             _detailId = 0;
         }
 
@@ -825,48 +792,6 @@ namespace LuguanWang.Ui.Codex
         {
             HideGhost();
             SettingsWindow.ShowFor(this);
-        }
-
-        private TextBlock _gearText;                 // the header button, retitled when collapsible
-        private Border _gear;                        // the header button's plate
-        private Action _collapse;                    // the fold, given by the HUD host
-
-        /// <summary>Teaches the header button to fold the codex back into the pill: the ⚙ gear
-        /// becomes the plugin's own emblem, pulled flush into the header's top-right corner —
-        /// no rim, no padding, no gap — so the codex reads as growing out of the badge. Settings
-        /// stay reachable through the tray icon, where they belong.</summary>
-        public void SetCollapse(Action onCollapse)
-        {
-            _collapse = onCollapse;
-            ApplyGearFace();
-        }
-
-        /// <summary>Dresses the header button for the current host: collapsible overlays wear the
-        /// bare emblem in the corner, the docked window keeps the rimmed ⚙ that opens settings.</summary>
-        private void ApplyGearFace()
-        {
-            if (_gear == null) return;
-            if (_collapse != null)
-            {
-                // The header's own padding would leave a visible margin between the badge and the
-                // window's corner; negative margins cancel it out, corner-hugging the emblem.
-                _gear.Child = Skin.Logo(51);
-                _gear.Padding = new Thickness(2);
-                _gear.BorderThickness = new Thickness(0);
-                _gear.Margin = Compact ? new Thickness(0, -8, -10, 0) : new Thickness(0, -14, -18, 0);
-                _gear.VerticalAlignment = VerticalAlignment.Top;
-                _gear.ToolTip = "收起图鉴（设置在托盘里）";
-            }
-            else
-            {
-                _gearText.Text = "⚙";
-                _gearText.FontSize = 14;
-                _gearText.ToolTip = "设置：视图、悬停预览、卡牌大小";
-                _gear.Padding = new Thickness(6, 2, 6, 2);
-                _gear.BorderThickness = new Thickness(1);
-                _gear.Margin = new Thickness(0);
-                _gear.VerticalAlignment = VerticalAlignment.Center;
-            }
         }
 
         private void CloseSettings() { }   // the sheet became a window; the overlay stays collapsed
@@ -973,9 +898,6 @@ namespace LuguanWang.Ui.Codex
             var frame = new Border
             {
                 Child = _detailImage,
-                BorderBrush = Skin.Alpha(Skin.Gold, 0x40),
-                BorderThickness = new Thickness(1),
-                Background = Skin.Alpha(Skin.Gold, 0x10),
                 CornerRadius = new CornerRadius(7),
                 VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = HorizontalAlignment.Center
@@ -1037,6 +959,15 @@ namespace LuguanWang.Ui.Codex
                 }
             }
             info.Children.Add(meta);
+            if (CanTrack(card))
+            {
+                string Label() => CodexSettings.TrackedMinions.Contains(card.ExternalId) ? "取消追踪" : "追踪随从";
+                var track = new Button { Content = Label(), HorizontalAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(0, 8, 0, 0), Padding = new Thickness(8, 3, 8, 3),
+                    ToolTip = "固定到对局悬浮条，商店出现时提醒" };
+                track.Click += (_, _) => { CodexSettings.ToggleTracking(card.ExternalId); track.Content = Label(); };
+                info.Children.Add(track);
+            }
 
             // The gift's two deciding facts, stated plainly on the sheet: when it is offered and
             // which minion it rides on — the wall prints them over the art, and a reader who
@@ -1059,13 +990,13 @@ namespace LuguanWang.Ui.Codex
                     if (window != null)
                     {
                         var turnLine = new TextBlock { FontSize = 11.5, Margin = new Thickness(0, 0, 0, 3) };
-                        turnLine.Inlines.Add(new Run("存在回合：") { Foreground = Skin.Muted });
+                        turnLine.Inlines.Add(new Run("出现回合：") { Foreground = Skin.Muted });
                         turnLine.Inlines.Add(new Run(window) { Foreground = Skin.Accent });
                         facts.Children.Add(turnLine);
                     }
                     if (cond != null)
                     {
-                        var condLine = new TextBlock { FontSize = 11.5 };
+                        var condLine = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap };
                         condLine.Inlines.Add(new Run("适用随从：") { Foreground = Skin.Muted });
                         condLine.Inlines.Add(new Run(cond) { Foreground = Skin.Accent });
                         facts.Children.Add(condLine);
@@ -1118,6 +1049,8 @@ namespace LuguanWang.Ui.Codex
                 TextWrapping = TextWrapping.Wrap
             });
 
+            if (card.IsDarkGift) AddGiftCandidates(info, card);
+
             // The hero's sheet carries what the wall left out: its buddy and its power, each a
             // clickable tile that opens its own sheet.
             if (card.IsHero)
@@ -1145,18 +1078,10 @@ namespace LuguanWang.Ui.Codex
                 }
             }
 
-            info.Children.Add(new TextBlock
-            {
-                Text = "编号 " + card.Id + (card.Categories != null && card.Categories.Count > 0
-                    ? "  ·  " + string.Join(" / ", card.Categories) : string.Empty),
-                FontSize = 9.5,
-                Foreground = Skin.Muted,
-                Margin = new Thickness(0, 14, 0, 0)
-            });
 
             var hint = new TextBlock
             {
-                Text = "点击任意处或按 Esc 关闭",
+                Text = "点击空白处或按 Esc 关闭",
                 FontSize = 9.5,
                 Foreground = Skin.Muted,
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -1208,6 +1133,40 @@ namespace LuguanWang.Ui.Codex
             return stack;
         }
 
+        private void AddGiftCandidates(StackPanel info, Card gift)
+        {
+            if (gift.ExternalId?.StartsWith(DarkGiftRules.Prefix, StringComparison.Ordinal) != true) return;
+            string id = gift.ExternalId[DarkGiftRules.Prefix.Length..];
+            var active = _match is { Live: true } ? _match : null;
+            CombatTribe tribes = CombatTribes.FromNames(active?.Available);
+            if (id == "75" && CombatTribes.Has(tribes, CombatTribe.Quilboar | CombatTribe.Naga))
+            {
+                info.Children.Add(Skin.Label("本局不提供此赐福", 12, Skin.Muted));
+                return;
+            }
+            // These depend on accumulated actions rather than a printed keyword. The list
+            // describes possible hosts, never the probability of an offer.
+            bool conditional = id is "28" or "28t" or "29" or "29t" or "30" or "30t" or "88";
+            var candidates = _store.ShopMinions().Where(c => !c.Timewarped && c.Tier is >= 1 and <= 7
+                && (active == null || (active.Duos ? !c.SolosOnly : !c.DuosOnly))
+                && (tribes == CombatTribe.None || c.HasNoTribe || c.IsEveryTribe || active.Available.Any(c.IsTribe))
+                && (conditional || (id == "75" && tribes == CombatTribe.None) ||
+                    DarkGiftRules.Eligible(c, CombatLog.PrintedMinion(c), id, tribes)))
+                .DistinctBy(c => c.ExternalId).OrderBy(c => c.Tier).ThenBy(c => c.Name).ToList();
+            var groups = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            groups.Children.Add(Skin.Label((conditional ? "满足触发条件后 · " : "") +
+                (active == null ? "候选随从" : "本局候选随从") + "  " + candidates.Count, 12, Skin.Accent));
+            foreach (var tier in candidates.GroupBy(c => c.Tier))
+            {
+                var names = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 21,
+                    Margin = new Thickness(0, 5, 0, 0), Foreground = Skin.Text };
+                names.Inlines.Add(new Run(tier.Key + "★  ") { Foreground = Skin.Accent });
+                names.Inlines.Add(new Run(string.Join("、", tier.Select(c => c.Name))));
+                groups.Children.Add(names);
+            }
+            info.Children.Add(groups);
+        }
+
         private UIElement TribeTag(string tribe)
         {
             var icon = Tribes.Icon(tribe);
@@ -1230,38 +1189,51 @@ namespace LuguanWang.Ui.Codex
         private static List<string> MetaParts(Card card)
         {
             var parts = new List<string>(4) { card.TypeName };
+            if (card.IsDarkGift) return new List<string> { "黑暗之赐" };
             if (card.IsTrinket)
                 parts.Add(string.Equals(card.TrinketTier, "greater", StringComparison.OrdinalIgnoreCase) ? "大饰品" : "小饰品");
             if (card.Cost is int cost) parts.Add(cost + " 费");
-            if (card.Attack != null || card.Health != null)
+            if (!card.IsSpell && (card.Attack != null || card.Health != null))
                 parts.Add((card.Attack?.ToString() ?? "–") + " / " + (card.Health?.ToString() ?? "–"));
             if (card.DuosOnly) parts.Add("仅双打");
             if (card.SolosOnly) parts.Add("仅单打");
-            if (card.GiftWindow != null) parts.Add(card.GiftWindow);
+
             return parts;
         }
 
         private async void LoadDetailArt(Card card)
         {
-            int id = card.Id;
+            var target = _detailImage;
             try
             {
                 // 640: the source files are 512 wide, so this decodes them whole and the sheet is
                 // sharp on a scaled display without a second resample in layout.
-                var bitmap = await _art.GetAsync(card, 640, CancellationToken.None);
-                if (bitmap == null || _detailId != id || _detailImage == null) return;
-                _detailImage.Source = bitmap;
+                var (bitmap, illustrated) = await SpellFace.LoadAsync(_art, card, 640, false, CancellationToken.None);
+                if (_detailSource != card || _detailImage != target || target == null) return;
+                if (bitmap == null) { if (target.Source == null) target.Visibility = Visibility.Collapsed; return; }
+                target.Visibility = Visibility.Visible;
+                target.Stretch = illustrated ? Stretch.Uniform : Stretch.UniformToFill;
+                target.Source = bitmap;
             }
-            catch (Exception) { /* the sheet keeps its paper frame */ }
+            catch (Exception) { if (target != null && _detailImage == target) target.Visibility = Visibility.Collapsed; }
         }
 
         // ------------------------------------------------------------------ header
+
+        private StackPanel _compactStack;
+        private StackPanel _dockTools;
+        internal FrameworkElement DockTools(bool outside)
+        {
+            if (_dockTools == null) return null;
+            if (!outside && _dockTools.Parent == null) _compactStack.Children.Insert(0, _dockTools);
+            if (outside && _dockTools.Parent == _compactStack) _compactStack.Children.Remove(_dockTools);
+            return _dockTools;
+        }
 
         private FrameworkElement BuildHeader()
         {
             var top = new Grid();
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             // The tab strip is a filter row like the others: one line, sliding left and right under
             // the wheel, never stacking a second line however many tabs a set grows.
@@ -1293,43 +1265,6 @@ namespace LuguanWang.Ui.Codex
                 top.Children.Add(heading);
                 tabLane.Margin = new Thickness(0, 17, 0, 0);
             }
-
-            // The header's one control that is not a filter. Pinned right of the tabs, outside
-            // their slide lane, so however far the tabs are scrolled it is always at the same
-            // place. It is a 收起 once a host teaches the panel to fold (the HUD overlay), and
-            // stays a settings gear in the docked window, where folding means vanishing.
-            var gearText = new TextBlock
-            {
-                Text = _collapse != null ? "收起" : "⚙",
-                FontSize = _collapse != null ? 12 : 14,
-                Foreground = Skin.Muted,
-                ToolTip = _collapse != null ? "收起图鉴（设置在托盘里）" : "设置：视图（列表/卡片）、悬停预览"
-            };
-            _gearText = gearText;
-            var gear = new Border
-            {
-                Background = Brushes.Transparent,
-                CornerRadius = new CornerRadius(6),
-                // A hairline rim: the header's tabs are bare text with an underline, and without
-                // a rim the fold read as one more tab instead of the button that closes the book.
-                BorderBrush = Skin.Alpha(Skin.Gold, 0x55),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(6, 2, 6, 2),
-                Cursor = Cursors.Hand,
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = gearText
-            };
-            _gear = gear;
-            ApplyGearFace();
-            gear.MouseLeftButtonUp += (s, e) =>
-            {
-                e.Handled = true;
-                if (_collapse != null) _collapse(); else ShowSettings();
-            };
-            gear.MouseEnter += (s, e) => { if (_collapse == null) gear.Background = Skin.Alpha(Skin.Gold, 0x18); };
-            gear.MouseLeave += (s, e) => gear.Background = Brushes.Transparent;
-            Grid.SetColumn(gear, 1);
-            top.Children.Add(gear);
 
             var searchBox = new Grid { VerticalAlignment = VerticalAlignment.Center };
             searchBox.Children.Add(_search);
@@ -1363,11 +1298,19 @@ namespace LuguanWang.Ui.Codex
             _turnBox.Margin = new Thickness(0, rowGap, 0, 0);
 
             var stack = new StackPanel();
-            stack.Children.Add(top);
+            if (Compact)
+            {
+                _compactStack = stack;
+                _dockTools = new StackPanel();
+                _dockTools.Children.Add(top);
+                _dockTools.Children.Add(second);
+                stack.Children.Add(_dockTools);
+            }
+            else stack.Children.Add(top);
             if (!Compact) stack.Children.Add(tabLane);
             stack.Children.Add(_matchBox);
             stack.Children.Add(_rivalsBox);
-            stack.Children.Add(second);
+            if (!Compact) stack.Children.Add(second);
             if (Compact)
             {
                 _kindBox.Margin = new Thickness(0, 4, 0, 0);
@@ -2150,22 +2093,16 @@ namespace LuguanWang.Ui.Codex
         private List<string> TribesForTab()
         {
             var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            bool any = false;
             bool neutral = false;
             foreach (var card in Source().Where(MatchMode).Where(MatchKind).Where(MatchTurn))
             {
-                if (card.HasNoTribe)
-                {
-                    neutral = true;
-                    continue;
-                }
-                any = true;
-                foreach (var tribe in card.Tribes) present.Add(tribe);
+                // Client-only spells and heroes in older caches can omit minionTypes.
+                // Only an untyped minion belongs under the neutral filter.
+                if (card.Tribes is { Count: > 0 } tribes) present.UnionWith(tribes);
+                else if (card.IsMinion) neutral = true;
             }
 
             var list = new List<string>();
-            if (!any && !neutral) return list;
-
             if (neutral) list.Add(Tribes.Neutral);
             foreach (var tribe in Tribes.Keys)
                 if (present.Contains(tribe)) list.Add(tribe);
@@ -2337,6 +2274,13 @@ namespace LuguanWang.Ui.Codex
         /// <summary>The last state fed in — the demo path reads the fake match back out of here so
         /// the floating blocks show exactly what the codex wall shows.</summary>
         public MatchState CurrentMatch => _match;
+        internal (int? Solo, int? Duos) Ratings { get; private set; }
+        internal event Action RatingsChanged;
+        internal void SetRatings(int? solo, int? duos)
+        {
+            Ratings = (solo, duos);
+            RatingsChanged?.Invoke();
+        }
 
         public void OpenStandalone()
         {
@@ -2350,6 +2294,8 @@ namespace LuguanWang.Ui.Codex
 
         public void Dispose()
         {
+            _store.CardsChanged -= OnCardsChanged;
+            _art.Fetched -= OnArtFetched;
             CodexSettings.CardWidthChanged -= OnCardWidthChanged;
             CodexSettings.HoverWidthChanged -= OnHoverWidthChanged;
             _watcher?.Dispose();
@@ -2399,7 +2345,9 @@ namespace LuguanWang.Ui.Codex
             }
             else if (headerChanged)
             {
-                RefreshChips();
+                // Gold, combat phase and standings affect the match bar only.
+                // Keep the active filters (and the user's current hover) intact.
+                RefreshMatchBar();
             }
         }
 
@@ -2407,10 +2355,16 @@ namespace LuguanWang.Ui.Codex
         /// <paramref name="banned"/> is a comma list of tribe keys or their words (鱼人,龙). The
         /// lobby is invented out of the snapshot's own heroes, and the current opponent is given a
         /// last board out of its shop minions, so the strips render with real art.</summary>
-        public void SetFakeMatch(int turn, string banned)
+        public void SetFakeMatch(int turn, string banned, bool spectator = false)
         {
             _matchInjected = true;
-            var state = new MatchState { Live = true, Turn = turn, Combat = false };
+            var state = new MatchState { Live = true, Turn = turn, Combat = false, LocalPlayerId = spectator ? 0 : 1 };
+            if (spectator)
+            {
+                state.Spectating = true;
+                state.WatchedSeat = 1;
+                state.WatchedName = "演示玩家";
+            }
             if (!string.IsNullOrEmpty(banned))
                 foreach (string word in banned.Split(','))
                 {
@@ -2435,6 +2389,8 @@ namespace LuguanWang.Ui.Codex
                         HeroCardId = hero.ExternalId,
                         Tier = Math.Max(1, Math.Min(6, (turn + 1) / 2 - (i % 2))),
                         Place = i + 1,
+                        PortraitSlot = i,
+                        PortraitTier = Math.Max(1, Math.Min(6, (turn + 1) / 2 - (i % 2))),
                         Local = i == 0,
                         CurrentOpponent = i == 1
                     });
@@ -2497,6 +2453,13 @@ namespace LuguanWang.Ui.Codex
                     }
                 }
                 state.LastBoards[2] = board;
+                state.RecruitBoard = board.Take(5).Select((c,i)=>new MinionInfo
+                    {CardId=c.CardId,EntityId=200+i,Position=i+1}).ToList();
+                for(int i=0;i<Math.Min(5,board.Count);i++)
+                {
+                    state.ShopOffers.Add((i+1,board[i].CardId,true));
+                    state.ShopEntities[i+1]=300+i;
+                }
             }
             ApplyMatch(state);
         }
@@ -2905,9 +2868,11 @@ namespace LuguanWang.Ui.Codex
             int tiles = 0;
             foreach (var group in groups) tiles += group.Count;
             _count.Text = CountText(groups, tiles);
+            if (_count.Parent is Border countBadge)
+                countBadge.Visibility = _tab == "darkgift" ? Visibility.Collapsed : Visibility.Visible;
 
             double avail = _scroll.ActualWidth > 0 ? _scroll.ActualWidth : ActualWidth;
-            avail -= Compact ? 8 : 30;                           // scrollbar gutter and the viewer's padding
+            avail -= Compact ? (_tab == "darkgift" ? 20 : 8) : 30;                           // scrollbar gutter and the viewer's padding
             if (avail < _minTile) { return; }                     // not laid out yet; SizeChanged comes back
 
             _list.Children.Clear();
@@ -2989,6 +2954,7 @@ namespace LuguanWang.Ui.Codex
                         : card.TypeName;
                     if (card.Tier is int tier) meta += " · " + tier;
                     else if (card.Cost is int cost && cost > 0) meta += " · " + cost + " 费";
+                    if (card.IsDarkGift) meta = (card.GiftWindow ?? "黑暗之赐") + "\n" + (_store.GiftCondition(card) ?? "任意随从");
                     var metaText = new TextBlock
                     {
                         Text = meta,
@@ -3021,6 +2987,7 @@ namespace LuguanWang.Ui.Codex
                     row.Child = cells;
                     row.MouseEnter += (s, e) => OnElementHover(row, card);
                     row.MouseLeave += (s, e) => OnElementLeave(row);
+                    AddTrackingMenu(row, card);
                     row.MouseLeftButtonUp += (s, e) => { e.Handled = true; ShowDetail(card); };
 
                     var holder = new StackPanel { Height = rowHeight + 1 };
@@ -3050,9 +3017,10 @@ namespace LuguanWang.Ui.Codex
             int cap = SpellWall
                 ? (CodexSettings.ColumnsSpell > 0 ? CodexSettings.ColumnsSpell : 4)
                 : (CodexSettings.ColumnsMinion > 0 ? CodexSettings.ColumnsMinion : 6);
-            int columns = Math.Clamp((int)Math.Floor((avail + gap) / (50 + gap)), 1, cap);
+            int columns = Math.Clamp((int)Math.Floor((avail + gap) / ((_tab == "darkgift" ? 106 : 50) + gap)), 1, cap);
             double tile = (avail - gap * (columns - 1)) / columns;
             double cellHeight = Math.Round(tile * BoardTile.CropH / BoardTile.CropW);   // the cropped content's aspect
+            if (_tab == "darkgift") cellHeight = Math.Round(tile * CardTile.Aspect);
             _rowHeight = cellHeight + gap;
 
             int placed = 0;
@@ -3085,6 +3053,12 @@ namespace LuguanWang.Ui.Codex
                     UIElement view = card.IsMinion
                         ? (UIElement)new BoardTile(card, _art, tile)
                         : new CardTile(card, _art, tile);
+                    // CardTile consumes MouseLeftButtonUp before it reaches the cell.
+                    if (view is CardTile face)
+                    {
+                        face.Activate += OnTileActivate;
+                        if (card.IsDarkGift) face.SetGiftOverlay(_store.GiftCondition(card));
+                    }
                     ITile tile2 = (ITile)view;
                     var cell = new Border
                     {
@@ -3096,6 +3070,7 @@ namespace LuguanWang.Ui.Codex
                     };
                     cell.MouseEnter += (s, e) => OnElementHover(cell, card);
                     cell.MouseLeave += (s, e) => OnElementLeave(cell);
+                    AddTrackingMenu(cell, card);
                     cell.MouseLeftButtonUp += (s, e) => { e.Handled = true; ShowDetail(card); };
 
                     row.Children.Add(cell);
@@ -3187,6 +3162,26 @@ namespace LuguanWang.Ui.Codex
         /// hands its tiles back so the viewport pump can load and release them without walking the
         /// visual tree looking for borders inside slabs.
         /// </summary>
+        private static bool CanTrack(Card card) => card.IsMinion && !string.IsNullOrEmpty(card.ExternalId);
+
+        private static void AddTrackingMenu(FrameworkElement element, Card card)
+        {
+            if (!CanTrack(card)) return;
+            element.PreviewMouseLeftButtonUp += (_, e) =>
+            {
+                if (CodexSettings.TrackModifier == 0 || (int)Keyboard.Modifiers != CodexSettings.TrackModifier) return;
+                e.Handled = true;
+                CodexSettings.ToggleTracking(card.ExternalId);
+            };
+            var menu = new ContextMenu();
+            var toggle = new MenuItem();
+            menu.Items.Add(toggle);
+            menu.Opened += (_, _) => toggle.Header = CodexSettings.TrackedMinions.Contains(card.ExternalId)
+                ? "取消追踪" : "追踪随从";
+            toggle.Click += (_, _) => CodexSettings.ToggleTracking(card.ExternalId);
+            element.ContextMenu = menu;
+        }
+
         private void AddUnit(StackPanel row, List<ITile> tiles, List<Card> group,
             double tileWidth, double pad, bool slab)
         {
@@ -3201,10 +3196,11 @@ namespace LuguanWang.Ui.Codex
                 tile.Hover += OnTileHover;
                 tile.Leave += OnTileLeave;
                 tile.Activate += OnTileActivate;
+                AddTrackingMenu(tile, group[i]);
                 // A Dark Gift's two deciding facts — when it is offered, and the minion it is for —
                 // are not printed on its face, so they ride on the picture's bottom edge.
                 if (group[i].IsDarkGift)
-                    tile.SetNote(group[i].GiftWindow, _store.GiftCondition(group[i]) ?? "任意随从");
+                    tile.SetGiftOverlay(_store.GiftCondition(group[i]));
                 strip.Children.Add(tile);
                 tiles.Add(tile);
             }

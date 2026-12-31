@@ -20,6 +20,7 @@ namespace LuguanWang.Interop
         private const uint TcpStateDeleteTcb = 12;
         private const int AfInet = 2;
         private const int TcpTableOwnerModuleAll = 8;
+        private const int KnownGameServerPort = 3724;
 
         [DllImport("iphlpapi.dll", SetLastError = true)]
         private static extern uint GetExtendedTcpTable(
@@ -43,24 +44,36 @@ namespace LuguanWang.Interop
                     return Result.Fail("未找到正在运行的炉石进程");
 
                 IPEndPoint gameServer = FindGameServer(processes);
-                if (gameServer == null)
-                    return Result.Fail("未能从 GameNetLogger.log 确认本局游戏服务器；为避免断开战网登录连接，已取消拔线");
-
                 var pids = new HashSet<uint>(processes.Select(p => (uint)p.Id));
-                // Match the active TCP socket to Hearthstone's own GotoGameServe endpoint.
-                // Port 1119 belongs to Battle.net/session traffic on some clients; deleting it
-                // can strand the client after a second reconnect attempt.
-                var candidates = GetRows()
-                    .Where(row => pids.Contains(row.ProcessId)
-                        && row.State == TcpStateEstablished
-                        && row.RemoteIp.Equals(gameServer.Address)
-                        && row.RemotePortNumber == gameServer.Port)
-                    .OrderByDescending(row => row.CreatedUtc)
-                    .ToList();
-                var row = candidates.FirstOrDefault();
-
-                if (row.ProcessId == 0)
-                    return Result.Fail($"炉石日志中的本局服务器 {gameServer.Address}:{gameServer.Port} 没有对应的炉石 TCP 连接；未断开其他连接");
+                var rows = GetRows();
+                TcpRowOwnerModule row;
+                if (gameServer != null)
+                {
+                    // Match Hearthstone's own GotoGameServe endpoint whenever the log is readable.
+                    row = rows
+                        .Where(candidate => pids.Contains(candidate.ProcessId)
+                            && candidate.State == TcpStateEstablished
+                            && candidate.RemoteIp.Equals(gameServer.Address)
+                            && candidate.RemotePortNumber == gameServer.Port)
+                        .OrderByDescending(candidate => candidate.CreatedUtc)
+                        .FirstOrDefault();
+                    if (row.ProcessId == 0)
+                        return Result.Fail($"炉石日志中的本局服务器 {gameServer.Address}:{gameServer.Port} 没有对应的炉石 TCP 连接；未断开其他连接");
+                }
+                else
+                {
+                    // Current Hearthstone clients use 3724 for their game-server TCP socket.
+                    // If their log cannot be read, this owner-PID + game-port check is a narrow
+                    // fallback; Battle.net's reconnect/session socket on 1119 is never selected.
+                    row = rows
+                        .Where(candidate => pids.Contains(candidate.ProcessId)
+                            && candidate.State == TcpStateEstablished
+                            && candidate.RemotePortNumber == KnownGameServerPort)
+                        .OrderByDescending(candidate => candidate.CreatedUtc)
+                        .FirstOrDefault();
+                    if (row.ProcessId == 0)
+                        return Result.Fail("未读到本局服务器日志，且未找到炉石持有的 3724 游戏连接；未断开战网连接");
+                }
 
                 int code = Delete(row);
                 if (code == 0)
@@ -94,16 +107,33 @@ namespace LuguanWang.Interop
                         {
                             string path = System.IO.Path.Combine(session, file);
                             if (!System.IO.File.Exists(path)) continue;
-                            string[] lines = System.IO.File.ReadAllLines(path);
+                            string[] lines;
+                            // Hearthstone keeps its network log open while playing. Read with
+                            // sharing enabled; ReadAllLines uses an exclusive open here and
+                            // silently hid the 1119 game endpoint, leaving only the obsolete
+                            // 3724 fallback (and falsely reporting that no game socket exists).
+                            try
+                            {
+                                using var stream = new System.IO.FileStream(path, System.IO.FileMode.Open,
+                                    System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete);
+                                using var reader = new System.IO.StreamReader(stream);
+                                lines = reader.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+                            }
+                            catch { continue; }
                             for (int i = lines.Length - 1; i >= 0; i--)
                             {
-                                if (!lines[i].Contains("Network.GotoGameServe()") || !lines[i].Contains("address=")) continue;
-                                int start = lines[i].IndexOf("address=", StringComparison.Ordinal) + 8;
-                                string endpoint = lines[i].Substring(start).Trim().Split(' ', '\t')[0].TrimEnd(',');
-                                int colon = endpoint.LastIndexOf(':');
-                                if (colon <= 0 || !IPAddress.TryParse(endpoint.Substring(0, colon), out IPAddress address)
-                                    || !ushort.TryParse(endpoint.Substring(colon + 1), out ushort port)) continue;
-                                return new IPEndPoint(address, port);
+                                if (!lines[i].Contains("Network.GotoGameServe()")) continue;
+                                // GameNetLogger writes GotoGameServe and address= on separate lines.
+                                for (int j = i; j < lines.Length && j <= i + 4; j++)
+                                {
+                                        int marker = lines[j].IndexOf("address=", StringComparison.Ordinal);
+                                    if (marker < 0) continue;
+                                    string endpoint = lines[j].Substring(marker + 8).Trim().Split(' ', '\t')[0].TrimEnd(',');
+                                    int colon = endpoint.LastIndexOf(':');
+                                    if (colon <= 0 || !IPAddress.TryParse(endpoint.Substring(0, colon), out IPAddress address)
+                                        || !ushort.TryParse(endpoint.Substring(colon + 1), out ushort port)) continue;
+                                    return new IPEndPoint(address, port);
+                                }
                             }
                         }
                     }

@@ -32,9 +32,9 @@ namespace LuguanWang.Ui.Match
     /// Dragging is deliberately picky about where it starts: tiles, chips and buttons keep their
     /// clicks, and the block moves only from its paper background.
     /// </summary>
-    internal sealed class HudBlockWindow : Window
+    internal sealed partial class HudBlockWindow : Window
     {
-        public enum Seat { Left, TopLeft, BottomLeft, TopCenter, TopWarband, TopRight, BottomRight, Effect }
+        public enum Seat { Left, TopLeft, BottomLeft, LeftBottom, TopCenter, TopWarband, TopRight, BottomRight, Prediction, Effect }
 
         private readonly Seat _seat;
         private readonly string _positionKey;
@@ -50,11 +50,11 @@ namespace LuguanWang.Ui.Match
         /// moves drags the window. Without it, a block drags from its paper and clicks only where
         /// its body says so — two areas, which is exactly what the pill must not have.</summary>
         public Action ClickAction;
+        public CodexDock Dock { get; set; }
 
         /// <summary>True while a drag owns this window: the follow timer must not re-pin it
         /// mid-drag, or the block fights the player's hand and "moves by itself".</summary>
         public volatile bool DragHold;
-
         /// <param name="bare">True skips the paper panel: the body floats with no background,
         /// no border, no padding — the pill is bare text, not text on a square plate.</param>
         public HudBlockWindow(Seat seat, FrameworkElement body, string tip, bool bare = false, string positionKey = null)
@@ -93,7 +93,7 @@ namespace LuguanWang.Ui.Match
                         : Brushes.Transparent,
                     CornerRadius = positionKey == "warband" ? new CornerRadius(10) : new CornerRadius(0),
                     Padding = positionKey == "warband" ? new Thickness(8, 5, 8, 8)
-                        : seat == Seat.Effect ? new Thickness(0) : new Thickness(4),
+                        : seat is Seat.Effect or Seat.Prediction || positionKey is "history" or "lineup" or "watch" or "pill" ? new Thickness(0) : new Thickness(4),
                     Child = body
                 }
                 : Skin.Panel(body, padX: 9, padY: 7);
@@ -102,7 +102,12 @@ namespace LuguanWang.Ui.Match
             _surface.MouseLeftButtonUp += DragOrClick;
             _surface.ContextMenu = BuildMenu();
             if (tip != null) _surface.ToolTip = tip;
-            Content = _surface;
+            if (positionKey is "lineup" or "watch" or "history" or "pill")
+            {
+                _host.Children.Add(_surface);
+                Content = _host;
+            }
+            else Content = _surface;
 
             if (body != null) _surface.Child = body;
         }
@@ -150,15 +155,28 @@ namespace LuguanWang.Ui.Match
         {
             _gx = gx; _gy = gy; _gw = gw; _gh = gh;
             if (DragHold) return;   // a drag is moving this window; the seat must not fight it
+            if (FixedSlot is Point slot)
+            {
+                PlaceFixed(gx, gy, gw, gh, slot);
+                return;
+            }
+            if (Dock != null) { Dock.Place(this); return; }
+            if (_positionKey is "history" or "lineup" or "watch")
+            {
+                PlaceJoined(gx,gy,gw,gh);
+                return;
+            }
             if (_effectScale != null)
             {
                 double scale = Math.Clamp(1.083 * gh / 1080.0, 0.5, 3.0);
                 if (Math.Abs(_effectScale.ScaleX - scale) > 0.001)
                     _effectScale.ScaleX = _effectScale.ScaleY = scale;
             }
-            if (double.IsNaN(_offX) && ActualWidth > 10)
+            bool center = _seat is Seat.Prediction or Seat.TopWarband && !_positionSaved;
+            if (center || _seat == Seat.TopWarband) _surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (center || (ActualWidth > 10 && double.IsNaN(_offX)))
             {
-                double w = ActualWidth, h = ActualHeight;
+                double w = center ? _surface.DesiredSize.Width : ActualWidth, h = ActualHeight;
                 switch (_seat)
                 {
                     case Seat.Left: _offX = 8; _offY = Math.Max(8, (gh - h) / 2); break;
@@ -166,8 +184,9 @@ namespace LuguanWang.Ui.Match
                     case Seat.BottomLeft: _offX = 8; _offY = Math.Max(8, gh - h - 8); break;
                     case Seat.TopCenter: _offX = Math.Max(8, (gw - w) / 2); _offY = 6; break;
                     case Seat.TopWarband: _offX = Math.Max(8, (gw - w) / 2); _offY = 68; break;
-                    case Seat.TopRight: _offX = Math.Max(8, gw - w - 8); _offY = 8; break;
+                    case Seat.TopRight: _offX = Math.Max(8, gw - w - 8); _offY = _positionKey == "watch" ? 78 : 8; break;
                     case Seat.BottomRight: _offX = Math.Max(8, gw - w - 8); _offY = Math.Max(8, gh - h - 8); break;
+                    case Seat.Prediction: _offX = Math.Max(0, (gw - w) / 2); _offY = 6; break;
                     case Seat.Effect:
                         // The reference layout's first six places sit in two columns, three
                         // rows beside the local hero. Keep further effects in those columns
@@ -180,8 +199,86 @@ namespace LuguanWang.Ui.Match
                 }
             }
 
-            double left = gx + Math.Min(Math.Max(_offX, -ActualWidth + 70), Math.Max(0, gw - 70));
+            if (_seat == Seat.TopLeft)
+            {
+                PlaceAt(gx, gy, gw, gh, double.IsNaN(_offX) ? 8 : _offX, double.IsNaN(_offY) ? 8 : _offY);
+                return;
+            }
+            double clampWidth = _seat == Seat.TopWarband ? _surface.DesiredSize.Width : ActualWidth;
+            double left = gx + Math.Min(Math.Max(_offX, -clampWidth + 70), Math.Max(0, gw - 70));
             double top = gy + Math.Min(Math.Max(_offY, 0), Math.Max(0, gh - 40));
+            if (Math.Abs(Left - left) > 0.5) Left = left;
+            if (Math.Abs(Top - top) > 0.5) Top = top;
+        }
+
+        internal Point? FixedSlot { get; set; }
+        internal double FixedRowHeight;
+        internal Action BeforeExpand;
+        internal Size MeasureButton()
+        {
+            _surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return _surface.DesiredSize;
+        }
+
+        private void PlaceFixed(double gx, double gy, double gw, double gh, Point slot)
+        {
+            if (!Expanded) { MoveTo(gx + slot.X, gy + slot.Y); return; }
+            var anchor = new Rect(slot, MeasureButton());
+            const double margin = 8;
+            double available = Math.Max(1, gw - 2 * margin);
+            if (_positionKey == "history")
+            {
+                // Keep the scoreboard in the left margin beside the portrait ladder.
+                double lane = MatchHud.PortraitSlotLayout.ReservedLane(gw, gh).Left - margin - 4;
+                double width = Math.Min(available, Math.Min(HistoryScoreboard.Width, Math.Max(anchor.Width, lane)));
+                bool down = gh - anchor.Bottom >= anchor.Top;
+                double room = Math.Max(1, (down ? gh - anchor.Bottom : anchor.Top) - margin);
+                double tools = _tools == null ? 0 : Math.Min(58, room - 1);
+                if (_details is Viewbox { Child: Border frame } box)
+                {
+                    frame.Width = Math.Max(124, width);
+                    box.Width = width;
+                    box.MaxHeight = Math.Max(1, room - tools);
+                }
+                _details.Measure(new Size(width, Math.Max(1, room - tools)));
+                double height = Math.Min(room, _details.DesiredSize.Height + tools);
+                Join(anchor, new Rect(slot.X, down ? anchor.Bottom : anchor.Top - height, width, height));
+            }
+            else
+            {
+                // Both launchers stay above the drawer, even with different icon heights.
+                double top = Math.Max(anchor.Bottom, margin + FixedRowHeight);
+                double room = Math.Max(1, gh - top - margin);
+                if (Dock != null)
+                {
+                    double width = Math.Min(available, 300);
+                    LayoutCodex(anchor, new Rect(gw - margin - width, top, width, room));
+                }
+                else
+                {
+                    double extra = _tools == null ? 0 : 58;
+                    _details.Measure(new Size(available, Math.Max(1, room - extra)));
+                    double width = Math.Min(available, Math.Max(anchor.Width, _details.DesiredSize.Width));
+                    double height = Math.Min(room, _details.DesiredSize.Height + extra);
+                    Join(anchor, new Rect(gw - margin - width, top, width, height));
+                }
+            }
+            MoveTo(gx + slot.X - ButtonOffset.X, gy + slot.Y - ButtonOffset.Y);
+        }
+
+        private void MoveTo(double x,double y)
+        {
+            if (Math.Abs(Left-x) > .1) Left=x;
+            if (Math.Abs(Top-y) > .1) Top=y;
+        }
+
+        /// <summary>Places a fixed game-anchored target at an explicit client-relative point.</summary>
+        public void PlaceAt(double gx, double gy, double gw, double gh, double x, double y)
+        {
+            _gx = gx; _gy = gy; _gw = gw; _gh = gh;
+            if (DragHold) return;
+            double left = gx + Math.Max(0, Math.Min(x, gw - ActualWidth));
+            double top = gy + Math.Max(0, Math.Min(y, gh - ActualHeight));
             if (Math.Abs(Left - left) > 0.5) Left = left;
             if (Math.Abs(Top - top) > 0.5) Top = top;
         }
@@ -193,6 +290,7 @@ namespace LuguanWang.Ui.Match
         {
             if (e.ChangedButton != MouseButton.Left) return;
 
+            if (FixedSlot.HasValue && ClickAction == null) return;
             if (ClickAction != null)
             {
                 // Shared area: the press is armed, the mouse is held, and the first real move
@@ -209,7 +307,7 @@ namespace LuguanWang.Ui.Match
             DependencyObject d = e.OriginalSource as DependencyObject;
             while (d != null && !ReferenceEquals(d, _surface))
             {
-                if (d is CardTile || d is ButtonBase) return;
+                if (d is CardTile || d is ButtonBase || d is TextBoxBase) return;
                 if (d is FrameworkElement fe && fe.Cursor == Cursors.Hand) return;
                 d = (d is Visual || d is Visual3D)
                     ? (DependencyObject)VisualTreeHelper.GetParent(d)
@@ -218,7 +316,12 @@ namespace LuguanWang.Ui.Match
             DragHold = true;
             try { DragMove(); } catch { }
             DragHold = false;
-            if (!double.IsNaN(_offX)) { _offX = Left - _gx; _offY = Top - _gy; SavePosition(); }
+            if (!double.IsNaN(_offX))
+            {
+                _offX = Left - _gx; _offY = Top - _gy;
+                SavePosition();
+                if (_seat == Seat.LeftBottom) Place(_gx, _gy, _gw, _gh);
+            }
             e.Handled = true;
         }
 
@@ -233,10 +336,23 @@ namespace LuguanWang.Ui.Match
 
             _pressArmed = false;
             _surface.ReleaseMouseCapture();
+            DragFromPanel();
+        }
+
+        private void DragFromPanel()
+        {
+            if (FixedSlot.HasValue) return;
+            if (Dock != null) { Dock.Drag(this); return; }
             DragHold = true;
             try { DragMove(); } catch { }
             DragHold = false;
-            if (!double.IsNaN(_offX)) { _offX = Left - _gx; _offY = Top - _gy; SavePosition(); }
+            if (!double.IsNaN(_offX))
+            {
+                _offX = Left + ButtonOffset.X - _gx;
+                _offY = Math.Clamp(Top + ButtonOffset.Y - _gy, 0, Math.Max(0, _gh - _surface.ActualHeight));
+                SavePosition();
+                Place(_gx, _gy, _gw, _gh);
+            }
         }
 
         /// <summary>The armed press released without becoming a drag: it was a click after all.</summary>
@@ -260,83 +376,6 @@ namespace LuguanWang.Ui.Match
     }
 
     /// <summary>
-    /// The codex in its expanded form: not a window that opens — a panel that unfolds in place,
-    /// pinned over the game's right blank column, below the 图鉴 pill. No taskbar entry, no
-    /// frame, never activates on show; the pill toggles it away again. The board's click targets
-    /// stay untouched: the right column is the board's dead space.
-    /// </summary>
-    internal sealed class CodexOverlayWindow : Window
-    {
-        private readonly Border _surface;
-        private readonly CodexPanel _panel;
-
-        public CodexOverlayWindow(CodexPanel panel)
-        {
-            _panel = panel;
-            WindowStyle = WindowStyle.None;
-            AllowsTransparency = true;
-            Background = Brushes.Transparent;
-            ShowInTaskbar = false;
-            Topmost = true;
-            ShowActivated = false;
-            ResizeMode = ResizeMode.NoResize;
-            WindowStartupLocation = WindowStartupLocation.Manual;
-            Left = -20000;
-            Top = -20000;
-
-            _surface = new Border
-            {
-                Background = Skin.Paper,          // the game's carved oak
-                BorderBrush = Skin.Alpha(Skin.Gold, 0xB4),
-                BorderThickness = new Thickness(2),
-                CornerRadius = new CornerRadius(10),
-                Child = _panel
-            };
-            Content = _surface;
-
-            // Escape folds the codex back into its pill — the same contract as the pill's toggle,
-            // so whichever way the player dismisses it, the board comes back.
-            PreviewKeyDown += (s, e) =>
-            {
-                if (e.Key != Key.Escape) return;
-                if (_panel.DismissOverlay()) { e.Handled = true; return; }
-                Hide();
-                e.Handled = true;
-            };
-        }
-
-        public IntPtr Handle { get; private set; }
-
-        protected override void OnSourceInitialized(EventArgs e)
-        {
-            base.OnSourceInitialized(e);
-            Handle = new WindowInteropHelper(this).Handle;
-            Native.SetToolWindow(Handle);
-        }
-
-        /// <summary>Pins the codex flush under the 图鉴 pill — right edges together — and runs it
-        /// down to the bottom of the game's client rect (or the screen's work area when no game).
-        /// With <paramref name="coverPill"/> the top edge starts at the pill's own top instead of
-        /// its bottom: the expanded codex occupies the button's spot, growing out of it. Without a
-        /// usable pill rect it falls back to the old top-right pin.</summary>
-        public void PinTo(double gx, double gy, double gw, double gh,
-            (double Left, double Top, double W, double H) pill = default, bool coverPill = false)
-        {
-            // The game's right side is a narrow empty column. Keep the codex at that column's
-            // intended width instead of letting it grow with a wide desktop or a 4K client.
-            double w = Math.Min(300, Math.Max(1, gw));
-            Width = w;
-            // Always use the game/client right edge. The pill can be dragged, but the expanded
-            // codex should still snap back to the edge automatically.
-            Left = gx + gw - w;
-            bool p = pill.W > 10 && pill.H > 10;
-            Top = p ? (coverPill ? pill.Top : pill.Top + pill.H) : gy + 44;
-            Height = Math.Max(240, gy + gh - Top);
-            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
-        }
-    }
-
-    /// <summary>
     /// The four HUD blocks and everything behind them: one GameLocator, one follow timer, one
     /// MatchWatcher. The blocks split the codex's 对局 mode into the pieces a player glances at
     /// mid-turn — the lobby's heroes (with last boards and codex links), the local player's place,
@@ -346,15 +385,37 @@ namespace LuguanWang.Ui.Match
     /// foreground (or one of ours must), and after a grace period without it the blocks step
     /// aside. The expanded codex counts as ours, so reading it keeps the blocks up.
     /// </summary>
-    internal sealed class MatchHud : IDisposable
+    internal sealed partial class MatchHud : IDisposable
     {
         private readonly CardStore _store;
         private readonly ArtLoader _art;
         private readonly CodexPanel _panel;
-        private readonly CodexOverlayWindow _codex;
+        private readonly CodexDock _dock = new();
         private readonly GameLocator _locator = new GameLocator("Hearthstone", "HearthstoneBeta");
-        private readonly HudBlockWindow _heroes, _warband, _score, _stats, _pill;
+        private readonly List<HudBlockWindow> _heroBadges = new List<HudBlockWindow>();
+        private readonly List<Grid> _heroBadgeTargets = new List<Grid>();
+        private readonly Border[] _heroPortraitHits = new Border[PortraitSlotLayout.Count];
+        private readonly int[] _heroBadgePlayerIds = new int[PortraitSlotLayout.Count];
+        private readonly record struct BadgeState(int PlayerId, string Name, int Tier, string Tribe, int Count, bool Dead);
+        private readonly BadgeState[] _badgeStates = new BadgeState[PortraitSlotLayout.Count];
+        private readonly Dictionary<int, (string Key, FrameworkElement Panel)> _warbandPanelCache = new();
+        private string _warmedWarbandArtKey = "";
+        private int _hoverWarbandPlayerId;
+        private readonly HudBlockWindow _warband, _stats, _pill, _history;
         private readonly List<HudBlockWindow> _blocks;
+        private readonly WatchPanel _watchPanel = new();
+        private readonly HudBlockWindow _tracking;
+        private readonly List<ArtThumb> _pickerArt = new();
+        private readonly CombatPredictionHud _prediction;
+        private readonly ShopGlowWindow _shopGlow = new();
+        private readonly RecruitShortcuts _shortcuts = new();
+        private readonly TrackingTargets _targets = new();
+        private readonly DispatcherTimer _trackKeys = new() { Interval=TimeSpan.FromMilliseconds(32) };
+        private readonly List<ArtThumb> _trackingArt = new();
+        private string _trackingKey;
+        private readonly HistoryScoreboard _scoreboard = new();
+        private string _historyKey;
+        private bool _readingHistory, _historyPending, _disposed;
         private readonly System.Collections.Generic.Dictionary<string, HudBlockWindow> _effectWindows =
             new System.Collections.Generic.Dictionary<string, HudBlockWindow>(StringComparer.Ordinal);
         private readonly Dictionary<string, FrameworkElement> _effectChips = new(StringComparer.Ordinal);
@@ -364,18 +425,30 @@ namespace LuguanWang.Ui.Match
         private readonly DispatcherTimer _follow;
         private MatchWatcher _watcher;
         private string _headerKey = "";
-        private string _disconnectLabel = "一键拔线";
+        private readonly ReconnectGuard _reconnect = new();
+        private string _disconnectLabel = "等待对局";
         private int _selectedWarbandPlayerId;
         private MatchState _currentMatch;
-        private DispatcherTimer _disconnectStatusTimer;
         private DateTime _lostForegroundAt = DateTime.MinValue;
         private DateTime _nextTopmost = DateTime.MinValue;
         private IntPtr _game;
         private double _rectX, _rectY, _rectW, _rectH;   // the game rect, remembered for the codex pin
         private bool _rectValid;
+        private bool _socialHidden;
+
+        private void HideForSocial()
+        {
+            _rectValid = false;
+            _panel.HideGhost();
+            _watchPanel.Follow(Rect.Empty, false);
+            if (_targets.IsVisible) _targets.Hide();
+            if (_shopGlow.IsVisible) _shopGlow.Hide();
+            foreach (var block in _blocks)
+                if (block.IsVisible) block.Hide();
+        }
         private int _disconnecting;
-        private DateTime _nextNativeHudPush = DateTime.MinValue;
-        private const int DisconnectDelaySeconds = 1;
+        private bool _historyCollapsed;
+        private FrameworkElement _historyPreview;
 
         /// <summary>True while a synthetic match drives the codex (--fake-match): the live
         /// reader's reports are ignored, and the blocks stay out of the way.</summary>
@@ -386,6 +459,9 @@ namespace LuguanWang.Ui.Match
         /// on the desktop's work area as if it were the game's client rect, fed the fake state, so
         /// the layout can be checked — and screenshotted — without a match running.</summary>
         public bool Demo;
+        /// <summary>Desktop-only watch room test. The work area acts as the game surface and
+        /// keyboard polling is enabled without a Hearthstone process.</summary>
+        public bool WatchDemo;
 
         /// <summary>Demo self-check: when set, the screen is copied to this PNG a moment after the
         /// blocks settle, and the tool quits — proof of the block layout without a human watching.</summary>
@@ -412,26 +488,84 @@ namespace LuguanWang.Ui.Match
             _store = store;
             _art = art;
             _panel = panel;
-            _codex = new CodexOverlayWindow(panel);
+            _watchPanel.Cards=store;
+            _watchPanel.Portrait=LineupPortrait;
 
-            // Seats: the strip lives in the board's left blank column, the score tucks into the
-            // bottom-left corner, the counters sit bottom-right, and the codex pill rides the
-            // top-right corner. None of these cover the shop or the board's click targets.
-            _heroes = new HudBlockWindow(HudBlockWindow.Seat.Left, null, null, positionKey: "heroes");
+            // Each rank slot gets its own click target so it can follow the game's measured,
+            // perspective-staggered portrait position rather than an evenly spaced list.
+            for (int i = 0; i < PortraitSlotLayout.Count; i++)
+            {
+                _heroBadges.Add(new HudBlockWindow(HudBlockWindow.Seat.Left, null, null, bare: true));
+                _heroBadgeTargets.Add(null);
+                _heroPortraitHits[i] = null;
+            }
             _warband = new HudBlockWindow(HudBlockWindow.Seat.TopWarband, null, null, bare: true, positionKey: "warband");
-            _score = new HudBlockWindow(HudBlockWindow.Seat.BottomLeft, null, "你的名次", positionKey: "score");
+            _history = new HudBlockWindow(HudBlockWindow.Seat.LeftBottom, BuildHistoryPill(), null, bare: true, positionKey: "history");
+            _history.ClickAction = () => SetHistoryCollapsed(!_historyCollapsed);
             // The disconnect control lives in this block; its default is deliberately top-left.
             _stats = new HudBlockWindow(HudBlockWindow.Seat.TopLeft, null, "对局信息 · 可拖动", positionKey: "stats");
-            _pill = new HudBlockWindow(HudBlockWindow.Seat.TopRight, BuildPill(), "打开/拖动图鉴", bare: true, positionKey: "pill");
+            _pill = new HudBlockWindow(HudBlockWindow.Seat.TopRight, BuildPill(), "单击展开或收起，按住拖动图鉴", bare: true, positionKey: "pill");
+            _pill.Dock = _dock;
+            _pill.PreviewKeyDown += (_,e) =>
+            {
+                if (!_pill.Expanded || e.Key != Key.Escape) return;
+                if (!_panel.DismissOverlay()) CloseCodex();
+                e.Handled = true;
+            };
             _pill.ClickAction = () => OpenCodex();   // press-release clicks, press-move drags
-            _blocks = new List<HudBlockWindow> { _heroes, _warband, _score, _stats, _pill };
+            _tracking = new HudBlockWindow(HudBlockWindow.Seat.BottomRight, null, null,
+                bare: true, positionKey: "lineup");
+            _tracking.ClickAction = () => Picker(!_picker);
+            CodexSettings.TrackingChanged += RefreshTracking;
+            BuildLibrary.Changed += RefreshTracking;
+            CodexSettings.DisconnectVisibilityChanged += OnDisconnectVisibilityChanged;
+            _store.CardsChanged += OnCardsChanged;
+            _blocks = new List<HudBlockWindow> { _warband, _stats, _pill, _tracking, _history };
+            _prediction = new CombatPredictionHud(store);
+            _blocks.Add(_prediction.Window);
+            _blocks.Add(_watchPanel.Window);
+            _blocks.AddRange(_heroBadges);
+            foreach (var button in new[] { _history, _tracking, _pill, _watchPanel.Window })
+                button.BeforeExpand = () => CloseOtherDrawers(button);
 
-            // The codex header's 收起 folds back to the pill — the same contract as the toggle.
-            _panel.SetCollapse(CloseCodex);
 
             _follow = new DispatcherTimer(DispatcherPriority.Background)
                 { Interval = TimeSpan.FromMilliseconds(300) };
             _follow.Tick += (s, e) => Follow();
+            _trackKeys.Tick += (_,_) =>
+            {
+                bool social = !Demo && _watcher?.SocialUiOpen == true;
+                if (_socialHidden != social)
+                {
+                    _socialHidden = social;
+                    if (social) HideForSocial();
+                    else Follow();
+                }
+                _watchPanel.PollKeys(!social && _rectValid && (WatchDemo || _game!=IntPtr.Zero) &&
+                    !_pill.Expanded && (WatchDemo || GameIsForeground()),
+                    WatchDemo ? _currentMatch : _watcher?.ReducedLoad==true ? null : _watcher?.TrackingState);
+                var state = _watcher?.TrackingState;
+                _shortcuts.Poll(_game, !Demo && !social && _rectValid && !_pill.Expanded &&
+                    !_watchPanel.Picking && _watcher is { ReducedLoad:false, ClientHung:false } &&
+                    Environment.TickCount64 - System.Threading.Interlocked.Read(ref _watcher.TrackingSampleAt)<1500
+                    ? state : null);
+                if (TrackingTargets.Active || _targets.Pending || _targets.IsVisible)
+                {
+                    bool visible=!social && _rectValid && _game!=IntPtr.Zero && !_pill.Expanded &&
+                        !_watchPanel.Picking && _watcher is { ReducedLoad:false, ClientHung:false } && GameIsForeground();
+                    _targets.Poll(visible ? state : null,_watcher,_store,_game);
+                }
+            };
+        }
+
+        private bool GameIsForeground()
+        {
+            IntPtr fg=Native.GetForegroundWindow();
+            if(fg==_game) return true;
+            if(fg==IntPtr.Zero || _game==IntPtr.Zero) return false;
+            Native.GetWindowThreadProcessId(fg,out uint a);
+            Native.GetWindowThreadProcessId(_game,out uint b);
+            return a!=0 && a==b;
         }
 
         public void Start()
@@ -440,7 +574,9 @@ namespace LuguanWang.Ui.Match
             // Keep the main actions discoverable while the reader is attaching to Hearthstone.
             RebuildStats(null);
             RebuildEffects(null);
+            RefreshTracking();
             _follow.Start();
+            _trackKeys.Start();
             if (IdleShotPath != null)
             {
                 var idleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(3000) };
@@ -516,16 +652,34 @@ namespace LuguanWang.Ui.Match
             _watcher = new MatchWatcher(
                 state => Application.Current.Dispatcher.BeginInvoke(
                     new Action(() => Update(state)), DispatcherPriority.Background),
-                LuguanWang.Diag.Log.Write);
+                LuguanWang.Diag.Log.Write, (solo, duos) => Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _panel.SetRatings(solo, duos);
+                    RefreshHistory();
+                }), DispatcherPriority.Background), _store);
+            _watchPanel.RefreshTarget=_watcher.RequestFreshSample;
             _watcher.Start();
+            RefreshHistory();
             Follow();
         }
 
         public void Dispose()
         {
+            _disposed = true;
             _follow.Stop();
+            _trackKeys.Stop();
+            _shortcuts.Cancel();
+            _targets.Close();
+            _prediction.Dispose();
+            _shopGlow.Close();
             _watcher?.Dispose();
+            _watchPanel.Dispose();
             foreach (var thumb in _effectArt) thumb.Unload();
+            CodexSettings.TrackingChanged -= RefreshTracking;
+            BuildLibrary.Changed -= RefreshTracking;
+            CodexSettings.DisconnectVisibilityChanged -= OnDisconnectVisibilityChanged;
+            _store.CardsChanged -= OnCardsChanged;
+            foreach (var thumb in _trackingArt.Concat(_pickerArt)) thumb.Unload();
             if (_tray != null)
             {
                 _tray.Visible = false;
@@ -591,11 +745,6 @@ namespace LuguanWang.Ui.Match
 
         private MatchState _codexPanelState() => _panel.CurrentMatch;
 
-        /// <summary>The 图鉴 pill's on-screen rect, for the codex to hang off. Zeroes while the
-        /// pill is unmeasured — PinTo then falls back to its own top-right pin.</summary>
-        private (double, double, double, double) PillRect() =>
-            (_pill.Left, _pill.Top, _pill.ActualWidth, _pill.ActualHeight);
-
         /// <summary>Whole-screen copy through GDI — what the desktop actually shows, blocks and all.
         /// The desktop metrics are physical pixels; CopyFromScreen speaks the same unit.</summary>
         private void TakeShot(string path)
@@ -625,147 +774,500 @@ namespace LuguanWang.Ui.Match
         private void Update(MatchState state)
         {
             _panel.FeedMatch(state);
-            PushNativeHud(state);
+            _watchPanel.Update(state);
             if (state is { Live: true, Combat: true } && _currentMatch is { Live: true, Combat: false })
             {
                 _selectedWarbandPlayerId = 0;
-                _warband.SetBody(null);
+                if (_historyPreview == null) _warband.SetBody(null);
             }
+            // The recorder finalizes before publishing the end of a game. Ordinary
+            // changes to gold, shop offers or the board cannot add a finished game.
+            bool matchChanged = (_currentMatch?.Live == true) != (state?.Live == true);
+            // On reconnect, the first lobby poll may precede the recorder's local hero.
+            // Re-check once the continuation file can actually identify the player.
+            static bool HasLocalHero(MatchState s) => s?.LocalPlayerId > 0 && s.Players.Any(p =>
+                p.Local && p.PlayerId == s.LocalPlayerId && !string.IsNullOrEmpty(p.HeroCardId) && p.HeroCardId != "?");
+            bool rejoined = state?.Turn > 1 && HasLocalHero(state) && !HasLocalHero(_currentMatch);
+            if (state?.Spectating == true && _currentMatch?.Spectating != true) _reconnect.CancelPending();
             _currentMatch = state;
+            if (_watcher?.ReducedLoad != true) _prediction.Update(state);
+            RefreshTracking();
+            if (matchChanged || rejoined) RefreshHistory();
+            if (state is not { Live: true, Combat: false }) _shopGlow.Hide();
+            if (_watcher?.ReducedLoad != true) WarmWarbandArt(state);
+            if (state is not { Live: true })
+            {
+                _warbandPanelCache.Clear();
+                _warmedWarbandArtKey = "";
+            }
             if (state is not { Live: true } && _selectedWarbandPlayerId != 0)
             {
                 _selectedWarbandPlayerId = 0;
                 _warband.SetBody(null);
             }
-            string key = state?.HeaderKey() ?? "";
+            string key = (state?.Spectating == true ? "watch:" : "") + state?.HeaderKey();
             if (key == _headerKey) return;
             _headerKey = key;
             RebuildHeroes(state);
             RebuildWarband(state);
-            RebuildScore(state);
             RebuildStats(state);
             RebuildEffects(state);
         }
 
-        private void PushNativeHud(MatchState state)
+        private void OnCardsChanged()
         {
-            if (DateTime.UtcNow < _nextNativeHudPush) return;
-            _nextNativeHudPush = DateTime.UtcNow.AddMilliseconds(500);
-            string payload = state is { Live: true }
-                ? "turn=" + state.Turn + ";tier=" + state.Tier + ";combat=" + (state.Combat ? 1 : 0)
-                    + ";spell=" + state.SpellAttack + "/" + state.SpellHealth
-                    + ";gem=" + state.GemAttack + "/" + state.GemHealth
-                    + ";elemental=" + state.ElementalAttack + "/" + state.ElementalHealth
-                : "turn=-;tier=-;combat=0;spell=0/0;gem=0/0;elemental=0/0";
-            _ = ReplayWatcher.PushInternalHudAsync(payload);
+            _trackingKey = null;
+            RefreshTracking();
+            _historyKey = null;
+            RefreshHistory();
         }
 
-        /// <summary>The lobby strip: one vertical column down the board's left blank area, each
-        /// seat a compact row — hero portrait, tier shield, name. Clicking a portrait opens that
-        /// player's captured board in its own draggable strip at the top of the game.</summary>
-        private void RebuildHeroes(MatchState m)
+        private async void RefreshHistory()
         {
-            if (m == null || !m.Live || m.Players.Count == 0)
+            if (_disposed || _historyCollapsed) return;
+            if (_readingHistory) { _historyPending = true; return; }
+            _readingHistory = true;
+            try
             {
-                _heroes.SetBody(null);
+                // Start() can run before Application.Run installs the UI context.
+                // Enter the dispatcher before awaiting the background reader.
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                if (_disposed || _historyCollapsed) return;
+                string directory = RecordPaths.Games;
+                HistoryScoreboard.Snapshot snapshot;
+                do
+                {
+                    _historyPending = false;
+                    snapshot = await Task.Run(() => _scoreboard.Read(directory));
+                    if (_disposed || _historyCollapsed) return;
+                } while (_historyPending);
+                string key = snapshot.Key + $"#{_panel.Ratings.Solo}/{_panel.Ratings.Duos}";
+                if (key == _historyKey && _history.Expanded) return;
+                var body = HistoryScoreboard.Build(snapshot, _store, _art,
+                    selection => SettingsWindow.ShowFor(_panel, "history", selection),
+                    PreviewHistory, _panel.Ratings.Solo, _panel.Ratings.Duos, out var ratings);
+                PreviewHistory(null);
+                _history.SetDetails(body, ratings);
+                if (_rectValid) _history.Place(_rectX, _rectY, _rectW, _rectH);
+                _historyKey = key;
+            }
+            catch (Exception ex)
+            {
+                // A failed refresh must leave the last usable scoreboard in place.
+                LuguanWang.Diag.Log.Write("history scoreboard: " + ex);
+            }
+            finally { _readingHistory = false; }
+        }
+
+        private void PreviewHistory(FrameworkElement formation)
+        {
+            if (_historyPreview == formation) return;
+            _historyPreview = formation;
+            RebuildWarband(_currentMatch);
+            if (_rectValid && _history.IsVisible && _warband.HasBody && !_warband.IsVisible)
+                _warband.Show();
+        }
+
+        private void SetHistoryCollapsed(bool collapsed)
+        {
+            PreviewHistory(null);
+            _historyCollapsed = collapsed;
+            _historyKey = null;
+            if (collapsed) _history.SetDetails(null);
+            else RefreshHistory();
+            if (_rectValid) _history.Place(_rectX, _rectY, _rectW, _rectH);
+        }
+
+        private void TrackCurrentBoard()
+        {
+            var match = _watcher?.TrackingState ?? _currentMatch;
+            if (match is not { Live:true, Spectating:false, Combat:false, LocalPlayerId:>0,
+                RecruitBoard: { Count:>0 and <=7 } }) return;
+            var board = match.RecruitBoard.OrderBy(m => m.Position).ToArray();
+            if (board.Any(m => string.IsNullOrEmpty(m.CardId))) return;
+            var ids = board.Select(m => CombatLog.PrintedId(m.CardId)).ToList();
+            if (ids.Any(id => _store.ByExternalId(id) is not { IsMinion:true })) return;
+            int mask = board.Select((m,i) => m.Golden ? 1 << i : 0).Sum();
+            var prior = BuildLibrary.All().FirstOrDefault(b => b.GoldenMask == mask && b.Cards.SequenceEqual(ids));
+            _foldBuild = false;
+            if (prior != null) BuildLibrary.SetActive(prior.Id, true);
+            else if (!BuildLibrary.Add($"{_store.ByExternalId(ids[0]).Name} · 第{match.Turn}回合", ids, 3, "", mask, true))
+                _tray?.ShowBalloonTip(3000, "阵容未保存", "无法写入本地阵容库", System.Windows.Forms.ToolTipIcon.Warning);
+        }
+
+        private bool _foldBuild;
+        private void RefreshTracking()
+        {
+            var match = _currentMatch;
+            var build = match?.Spectating == true ? null : BuildLibrary.Selected();
+            bool recruiting = match is { Live: true, Spectating: false, LocalPlayerId: > 0, Combat: false };
+            bool canSave = recruiting && match.RecruitBoard is { Count: > 0 and <= 7 } &&
+                match.RecruitBoard.All(m => !string.IsNullOrEmpty(m.CardId) &&
+                    _store.ByExternalId(CombatLog.PrintedId(m.CardId)) is { IsMinion:true });
+            var items = match is { Live: true, LocalPlayerId: > 0 }
+                ? CodexSettings.TrackedMinions.Where(id => build?.Cards.Contains(id) != true).Select(id => (Card: _store.ByExternalId(id),
+                    Count: match.ShopMinions.TryGetValue(id, out int count) ? count : 0))
+                    .Where(item => item.Card != null).ToArray()
+                : Array.Empty<(Card Card, int Count)>();
+            string key = string.Join("|", items.Select(item => item.Card.ExternalId + ":" + item.Count));
+            key += $"|save:{canSave}";
+            bool known = build != null && recruiting && match.RecruitBoard != null;
+            var done = build == null ? [] : BuildLibrary.Progress(build, known ? match.RecruitBoard : null);
+            if (build != null) key += $"|{build.Id}:{_foldBuild}:{known}:{string.Join(',',done)}:{(recruiting ? match.ShopKey() : "")}";
+            if (_picker) key = $"picker:{_mine}:{_pageIndex}:{match?.WallKey()}:{canSave}:{build?.Id}:{_loadingRanks}";
+            if (_trackingKey == key) return;
+            _trackingKey = key;
+            foreach (var art in _pickerArt) art.Unload();
+            _pickerArt.Clear();
+            if (_picker)
+            {
+                var list = PickerView(match,build,canSave,out var tabs);
+                _tracking.SetDetails(new Border { Child = list, Padding = new Thickness(8,4,8,7) }, tabs);
                 return;
             }
-            int localId = m.Players.FirstOrDefault(p => p.Local)?.PlayerId ?? 0;
-            var col = new StackPanel();
-            foreach (var p in m.Players
-                .OrderBy(p => p.Local ? 0 : 1)
-                .ThenBy(p => p.Place == 0 ? 99 : p.Place))
+            _tracking.SetDetails(null);
+            foreach (var art in _trackingArt) art.Unload();
+            _trackingArt.Clear();
+            var picks = new WrapPanel { MaxWidth = 264 };
+            foreach (var (card, count) in items)
             {
-                var seat = new StackPanel { Margin = new Thickness(0, 0, 0, 7) };
-                if (p.Dead) seat.Opacity = 0.4;
-
-                var line = new StackPanel { Orientation = Orientation.Horizontal };
-
-                Card hero = Resolve(p.HeroCardId);
-                if (hero != null)
-                {
-                    var tile = new CardTile(hero, _art, 44);
-                    if (!p.Local)
-                    {
-                        int playerId = p.PlayerId;
-                        tile.Activate += t => SelectWarband(playerId);
-                        tile.ToolTip = hero.Name + "　—　点击查看上次交战战队";
-                    }
-                    line.Children.Add(tile);
-                    Dispatcher.CurrentDispatcher.BeginInvoke(
-                        new Action(() => tile.Load()), DispatcherPriority.Background);
-                }
-                else
-                {
-                    var unknownHero = new Border
-                    {
-                        Width = 44,
-                        Height = Math.Round(44 * CardTile.Aspect),
-                        Background = Skin.Alpha(Skin.Gold, 0x12),
-                        CornerRadius = new CornerRadius(5),
-                        BorderBrush = Skin.LineSoft,
-                        BorderThickness = new Thickness(1),
-                        Child = new TextBlock
-                        {
-                            Text = "?",
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            VerticalAlignment = VerticalAlignment.Center,
-                            Foreground = Skin.Muted
-                        },
-                        Cursor = p.Local ? Cursors.Arrow : Cursors.Hand,
-                        ToolTip = p.Local ? null : "点击查看上次交战战队"
-                    };
-                    if (!p.Local)
-                    {
-                        int playerId = p.PlayerId;
-                        unknownHero.MouseLeftButtonUp += (s, e) => { SelectWarband(playerId); e.Handled = true; };
-                    }
-                    line.Children.Add(unknownHero);
-                }
-
-                var info = new StackPanel
-                {
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(6, 0, 0, 0)
-                };
-                var head = new StackPanel { Orientation = Orientation.Horizontal };
-                if (p.Place > 0 && !p.Local)
-                    head.Children.Add(new TextBlock
-                    {
-                        Text = p.Place + ".",
-                        FontSize = 9,
-                        FontFamily = Skin.Face,
-                        Foreground = Skin.Muted,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(0, 0, 3, 0)
-                    });
-                head.Children.Add(new TextBlock
-                {
-                    Text = (p.TeammateId > 0 && p.TeammateId == localId ? "队友·" : "")
-                         + (p.Name ?? "玩家 " + p.PlayerId),
-                    FontSize = 10,
-                    FontFamily = Skin.Face,
-                    Foreground = p.Local ? Skin.Accent : p.CurrentOpponent ? Skin.Text : Skin.Muted,
-                    MaxWidth = 62,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                info.Children.Add(head);
-                if (TierBadges.Icon(p.Tier) is ImageSource shield)
-                    info.Children.Add(new Image
-                    {
-                        Source = shield,
-                        Height = 12,
-                        Width = Math.Round(12 * TierBadges.Aspect),
-                        HorizontalAlignment = HorizontalAlignment.Left,
-                        Margin = new Thickness(0, 2, 0, 0)
-                    });
-                line.Children.Add(info);
-                seat.Children.Add(line);
-
-                col.Children.Add(seat);
+                var art = LineupPortrait(card, 36, count > 0 ? Skin.Accent : null);
+                _trackingArt.Add(art);
+                art.Loaded += (_, _) => art.Load();
+                var tile = new Grid { Margin = new Thickness(2), Background = Brushes.Transparent,
+                    ToolTip = count > 0 ? $"商店有 {count} 张「{card.Name}」" : $"正在追踪「{card.Name}」" };
+                tile.Children.Add(art);
+                if (count > 0)
+                    tile.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(3, 0, 3, 1), Background = Skin.B(Skin.GoldHot),
+                        Child = new TextBlock { Text = count.ToString(), Foreground = Brushes.Black,
+                            FontWeight = FontWeights.Bold, FontSize = 11 } });
+                var remove = new MenuItem { Header = "取消追踪 " + card.Name };
+                remove.Click += (_, _) => CodexSettings.ToggleTracking(card.ExternalId);
+                tile.ContextMenu = new ContextMenu();
+                tile.ContextMenu.Items.Add(remove);
+                picks.Children.Add(tile);
             }
-            _heroes.SetBody(col);
+            var panel = new StackPanel();
+            if (build == null)
+            {
+                var strip = new StackPanel { Orientation = Orientation.Horizontal };
+                strip.Children.Add(FoldedBadge("阵容", "M7,8 H25 M7,14 H25 M7,20 H18 M5,4 H27 V26 H5 Z"));
+                if (items.Length == 0)
+                {
+                    _tracking.SetBody(strip);
+                    return;
+                }
+                if (items.Length > 0)
+                {
+                    strip.Children.Add(new Border { Width = 1, Background = Skin.Line, Margin = new Thickness(0,5,6,5) });
+                    strip.Children.Add(picks);
+                }
+                panel.Children.Add(strip);
+            }
+            else
+            {
+                var header = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                header.Children.Add(FoldedBadge("阵容", "M7,8 H25 M7,14 H25 M7,20 H18 M5,4 H27 V26 H5 Z"));
+                header.Children.Add(new Border { Width = 7, Background = Brushes.Transparent });
+                var titleAndCount = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var name = Skin.Label(build.Name, 12, Skin.Accent);
+                name.MaxWidth = 205;
+                name.TextTrimming = TextTrimming.CharacterEllipsis;
+                name.VerticalAlignment = VerticalAlignment.Center;
+                titleAndCount.Children.Add(name);
+                if (known) titleAndCount.Children.Add(Skin.Label($"  {done.Count(x => x)}/{done.Length}  ", 12, Skin.Gain));
+                titleAndCount.Children.Add(Skin.Label("  ›", 14, Skin.Accent));
+                header.Children.Add(titleAndCount);
+                var toggle = new MenuItem { Header = _foldBuild ? "显示目标" : "隐藏头像" };
+                toggle.Click += (_, _) => { _foldBuild = !_foldBuild; RefreshTracking(); };
+                panel.ContextMenu = new ContextMenu();
+                panel.ContextMenu.Items.Add(toggle);
+                panel.Children.Add(header);
+                if (!_foldBuild)
+                {
+                    var row = new WrapPanel { MaxWidth = 294, Margin = new Thickness(0,4,0,0) };
+                    for (int i = 0; i < build.Cards.Count; i++)
+                    {
+                        string id = build.Cards[i];
+                        var card = _store.ByExternalId(id);
+                        bool offered = !done[i] && recruiting && !match.AlternateShop && match.ShopMinions.ContainsKey(id);
+                        var cell = new Grid { Width = 40, Height = 44, Margin = new Thickness(1) };
+                        if (card != null)
+                        {
+                            var portrait = LineupPortrait(card, 38, done[i] ? Skin.Gain : offered ? Skin.Accent : null);
+                            portrait.Opacity = done[i] || !known || offered ? 1 : .58;
+                            _trackingArt.Add(portrait);
+                            portrait.Loaded += (_,_) => portrait.Load();
+                            cell.Children.Add(portrait);
+                        }
+                        else cell.Children.Add(Skin.Label("?", 14, Skin.Muted));
+                        var mark = Skin.Label((build.Gold(i) ? "★" : "") + (done[i] ? "✓" : offered ? "可买" : ""), 10,
+                            done[i] ? Skin.Gain : Skin.Accent);
+                        mark.Background = Skin.HudSurface;
+                        mark.VerticalAlignment = VerticalAlignment.Bottom;
+                        mark.HorizontalAlignment = HorizontalAlignment.Center;
+                        if (mark.Text.Length > 0) cell.Children.Add(mark);
+                        row.Children.Add(cell);
+                    }
+                    panel.Children.Add(row);
+                }
+            }
+            if (build != null && items.Length > 0)
+            {
+                panel.Children.Add(new Border { Height = 1, Background = Skin.Line, Margin = new Thickness(2,4,2,4) });
+                panel.Children.Add(picks);
+            }
+            _tracking.SetBody(new Border { Child = panel, Cursor = Cursors.Hand, Padding = new Thickness(6, 4, 6, 4),
+                CornerRadius = new CornerRadius(10), BorderBrush = Skin.Line, BorderThickness = new Thickness(1), Background = Skin.HudSurface });
+        }
+
+        /// <summary>Put only the tier gem and click target beside the game's own leaderboard
+        /// portrait. Slot order follows the live standings; pixel positions come from the game's
+        /// solo/duos portrait geometry and are scaled to the actual 16:9 render area.</summary>
+        private void RebuildHeroes(MatchState m)
+        {
+            // Keep the existing hit target attached while unrelated counters change.
+            // Opponent shifts and DPI changes are handled separately by PlaceHeroBadges.
+            for (int slot = 0; slot < _heroBadges.Count; slot++)
+            {
+                var player = m is { Live: true } ? m.Players.FirstOrDefault(p => p.PortraitSlot == slot) : null;
+                if (player == null)
+                {
+                    if (_heroBadgeTargets[slot] == null) continue;
+                    _heroBadges[slot].SetBody(null);
+                    _heroBadgeTargets[slot] = null;
+                    _heroPortraitHits[slot] = null;
+                    _heroBadgePlayerIds[slot] = 0;
+                    _badgeStates[slot] = default;
+                    continue;
+                }
+                var badge = new BadgeState(player.PlayerId, player.Name, player.PortraitTier,
+                    player.PortraitTribe, player.PortraitTribeCount, player.Dead);
+                if (_heroBadgeTargets[slot] != null && _badgeStates[slot] == badge) continue;
+                int playerId = player.PlayerId;
+                ImageSource tierImage = TierBadges.Icon(player.PortraitTier);
+
+                var overlay = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand };
+                overlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PortraitSlotLayout.IconColumnWidth) });
+                overlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PortraitSlotLayout.PortraitHitWidth) });
+                var icons = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Width = PortraitSlotLayout.IconColumnWidth,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false
+                };
+                if (tierImage != null)
+                    icons.Children.Add(new Image
+                    {
+                        Source = tierImage,
+                        Width = PortraitSlotLayout.BadgeWidth,
+                        Height = PortraitSlotLayout.BadgeHeight,
+                        Stretch = Stretch.Fill
+                    });
+                string dominantTribe = player.PortraitTribe;
+                int tribeCount = player.PortraitTribeCount;
+                ImageBrush tribeBrush = Tribes.Icon(dominantTribe);
+                if (tribeBrush != null)
+                {
+                    var tribeLine = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        IsHitTestVisible = false,
+                        ToolTip = dominantTribe == Tribes.AllTypes
+                            ? "混合种族（并列最多）"
+                            : Tribes.Name(dominantTribe) + " × " + tribeCount
+                    };
+                    tribeLine.Children.Add(new Ellipse
+                    {
+                        Width = PortraitSlotLayout.TribeIconSize,
+                        Height = PortraitSlotLayout.TribeIconSize,
+                        Fill = tribeBrush,
+                        Margin = new Thickness(0, 1, 1, 0)
+                    });
+                    if (dominantTribe != Tribes.AllTypes && tribeCount > 0)
+                        tribeLine.Children.Add(new TextBlock
+                        {
+                            Text = tribeCount.ToString(),
+                            FontSize = 14,
+                            FontWeight = FontWeights.Bold,
+                            Foreground = Brushes.White,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Effect = new System.Windows.Media.Effects.DropShadowEffect
+                                { Color = Colors.Black, BlurRadius = 2, ShadowDepth = 1, Opacity = 1 }
+                        });
+                    icons.Children.Add(tribeLine);
+                }
+                overlay.Children.Add(icons);
+
+                // This transparent hit target matches the original portrait rectangle. It lets
+                // hover preview and click pin work on the hero portrait itself, not just on the gem.
+                var portraitHit = new Border
+                {
+                    Background = Brushes.Transparent,
+                    Cursor = Cursors.Hand,
+                    ToolTip = (player.Name ?? "玩家 " + player.PlayerId) + " · 悬停查看战队，点击固定"
+                };
+                Grid.SetColumn(portraitHit, 1);
+                overlay.Children.Add(portraitHit);
+                portraitHit.MouseLeftButtonUp += (sender, args) =>
+                {
+                    SelectWarband(playerId);
+                    args.Handled = true;
+                };
+
+                overlay.Opacity = player.Dead ? 0.45 : 1;
+                _heroBadgePlayerIds[slot] = playerId;
+                _heroBadgeTargets[slot] = overlay;
+                _heroPortraitHits[slot] = portraitHit;
+                _heroBadges[slot].SetBody(overlay);
+                _badgeStates[slot] = badge;
+            }
+        }
+
+        private void WarmWarbandArt(MatchState m)
+        {
+            if (m is not { Live: true }) return;
+            var ids = m.LastBoards.Values.Concat(m.CurrentFightBoards.Values)
+                .SelectMany(board => board)
+                .Select(minion => minion.CardId)
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            string key = string.Join("|", ids);
+            if (key == _warmedWarbandArtKey || ids.Count == 0) return;
+            _warmedWarbandArtKey = key;
+            var cards = ids.Select(Resolve).Where(card => card != null).ToList();
+            _art.WarmAsync(cards, 64);
+        }
+
+        /// <summary>Resolve portrait hover from the desktop cursor against the real overlay
+        /// hit rectangles. WPF MouseEnter is unreliable over Hearthstone's renderer and topmost
+        /// no-activate windows, so follow Tantrums' polling approach and keep game input intact.</summary>
+        private void UpdateHoveredWarband()
+        {
+            int hovered = 0;
+            if (_currentMatch is { Live: true } && Native.GetCursorPos(out var cursor))
+            {
+                var screen = new Point(cursor.X, cursor.Y);
+                for (int i = 0; i < _heroPortraitHits.Length; i++)
+                {
+                    Border hit = _heroPortraitHits[i];
+                    if (hit == null || !_heroBadges[i].IsVisible || _heroBadgePlayerIds[i] <= 0) continue;
+                    try
+                    {
+                        Point topLeft = hit.PointToScreen(new Point(0, 0));
+                        Point bottomRight = hit.PointToScreen(new Point(hit.ActualWidth, hit.ActualHeight));
+                        if (screen.X >= topLeft.X && screen.X <= bottomRight.X
+                            && screen.Y >= topLeft.Y && screen.Y <= bottomRight.Y)
+                        {
+                            hovered = _heroBadgePlayerIds[i];
+                            break;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            if (_hoverWarbandPlayerId == hovered) return;
+            _hoverWarbandPlayerId = hovered;
+            if (_selectedWarbandPlayerId == 0)
+            {
+                RebuildWarband(_currentMatch);
+                if (_rectValid && _warband.HasBody && !_warband.IsVisible) _warband.Show();
+            }
+        }
+
+        private static bool TryGetPlayerBoard(MatchState m, int playerId, out List<MinionInfo> board)
+        {
+            if (m != null && m.LastBoards.TryGetValue(playerId, out board) && board.Count > 0)
+                return true;
+            board = null;
+            return false;
+        }
+
+        /// <summary>Follow the game client rect and pin each badge to its standings slot.</summary>
+        private void PlaceHeroBadges(double gx, double gy, double gw, double gh)
+        {
+            if (_currentMatch is not { Live: true }) return;
+            double scale = PortraitSlotLayout.Scale(gw, gh);
+            for (int slot = 0; slot < _heroBadges.Count; slot++)
+            {
+                HudBlockWindow window = _heroBadges[slot];
+                Grid overlay = _heroBadgeTargets[slot];
+                if (!window.HasBody || overlay == null) continue;
+                overlay.Width = PortraitSlotLayout.OverlayWidth * scale;
+                overlay.Height = PortraitSlotLayout.PortraitHitHeight * scale;
+                overlay.ColumnDefinitions[0].Width = new GridLength(PortraitSlotLayout.IconColumnWidth * scale);
+                overlay.ColumnDefinitions[1].Width = new GridLength(PortraitSlotLayout.PortraitHitWidth * scale);
+                if (overlay.Children.Count > 0 && overlay.Children[0] is StackPanel icons)
+                {
+                    // Scale the whole column, including the nested tribe icon and count.
+                    if (icons.LayoutTransform is not ScaleTransform zoom || zoom.ScaleX != scale)
+                        icons.LayoutTransform = new ScaleTransform(scale, scale);
+                }
+                window.UpdateLayout();
+                PlayerInfo player = _currentMatch.Players.FirstOrDefault(p => p.PlayerId == _heroBadgePlayerIds[slot]);
+                Point point = PortraitSlotLayout.OverlayOrigin(slot, _currentMatch.Duos,
+                    player?.CurrentOpponent == true, gw, gh);
+                window.PlaceAt(gx, gy, gw, gh, point.X, point.Y);
+            }
+        }
+
+        /// <summary>Measured reference positions for the game's portrait ladder. Scaling uses the
+        /// centered 16:9 render area, so ultrawide windows retain the game's side margins.</summary>
+        internal static class PortraitSlotLayout
+        {
+            public const int Count = 8;
+            private const double ReferenceWidth = 1920, ReferenceHeight = 1080;
+            private const double CurrentOpponentShift = 30;
+            private const double PortraitTopOffset = -4;
+            public const double IconColumnWidth = 38;
+            public const double PortraitHitWidth = 90;
+            public const double PortraitHitHeight = 84;
+            public const double OverlayWidth = IconColumnWidth + PortraitHitWidth;
+            public const double BadgeHeight = 35;
+            public const double BadgeWidth = BadgeHeight * TierBadges.Aspect;
+            public const double TribeIconSize = 20;
+
+            private static readonly double[] SoloTop = { 168, 260, 355, 445, 540, 633, 727, 822 };
+            private static readonly double[] DuoTop = { 172, 254, 365, 447, 559, 641, 752, 834 };
+            private static readonly double[] SoloLeft = { 255.00, 252.14, 249.29, 246.43, 243.57, 240.71, 237.86, 235.00 };
+            private static readonly double[] DuoLeft = { 245.0, 245.0, 242.0, 242.0, 239.0, 239.0, 236.0, 236.0 };
+
+            public static double Scale(double width, double height) =>
+                Math.Min(width / ReferenceWidth, height / ReferenceHeight);
+
+            public static Rect ReservedLane(double width, double height)
+            {
+                double scale = Scale(width, height);
+                // The two ladders have monotonically decreasing X and increasing Y.
+                var top = OverlayOrigin(0, false, true, width, height);
+                var left = OverlayOrigin(Count - 1, false, false, width, height);
+                var bottom = OverlayOrigin(Count - 1, true, false, width, height);
+                return new Rect(new Point(left.X - 5, top.Y - 5),
+                    new Point(top.X + OverlayWidth * scale + 13, bottom.Y + PortraitHitHeight * scale + 13));
+            }
+
+            public static Point OverlayOrigin(int slot, bool duos, bool currentOpponent, double width, double height)
+            {
+                slot = Math.Max(0, Math.Min(Count - 1, slot));
+                double scale = Scale(width, height);
+                double contentWidth = ReferenceWidth * scale;
+                double contentHeight = ReferenceHeight * scale;
+                double contentLeft = (width - contentWidth) / 2.0;
+                double contentTop = (height - contentHeight) / 2.0;
+                double shift = currentOpponent ? CurrentOpponentShift : 0;
+                double x = contentLeft + ((duos ? DuoLeft[slot] : SoloLeft[slot]) + shift) * scale;
+                double y = contentTop + ((duos ? DuoTop[slot] : SoloTop[slot]) + PortraitTopOffset) * scale;
+                // Keep the tribe/tier strip just left of the original portrait hit rectangle.
+                return new Point(x - IconColumnWidth * scale - 4, y - 4);
+            }
         }
 
         private void SelectWarband(int playerId)
@@ -774,21 +1276,43 @@ namespace LuguanWang.Ui.Match
             RebuildWarband(_currentMatch);
         }
 
+        private void SetWarbandBody(FrameworkElement body)
+        {
+            _warband.SetBody(body);
+            // Hover runs after the regular placement pass. Measure the replacement
+            // before it paints, including cached boards and history previews.
+            if (_rectValid) _warband.Place(_rectX, _rectY, _rectW, _rectH);
+        }
+
         /// <summary>The selected rival's last captured board, separate from the lobby portraits.
         /// The on-card gems show the captured numbers; hovering lists only gained effects.</summary>
         private void RebuildWarband(MatchState m)
         {
-            if (m is not { Live: true } || _selectedWarbandPlayerId == 0)
+            if (_historyPreview != null)
+            {
+                SetWarbandBody(_historyPreview);
+                return;
+            }
+            int shownPlayerId = _selectedWarbandPlayerId != 0 ? _selectedWarbandPlayerId : _hoverWarbandPlayerId;
+            if (m is not { Live: true } || shownPlayerId == 0)
             {
                 _warband.SetBody(null);
                 return;
             }
 
-            PlayerInfo player = m.Players.FirstOrDefault(p => p.PlayerId == _selectedWarbandPlayerId);
+            PlayerInfo player = m.Players.FirstOrDefault(p => p.PlayerId == shownPlayerId);
             if (player == null)
             {
                 _selectedWarbandPlayerId = 0;
                 _warband.SetBody(null);
+                return;
+            }
+
+            string renderKey = WarbandRenderKey(m, player.PlayerId);
+            if (_warbandPanelCache.TryGetValue(player.PlayerId, out var cached)
+                && cached.Key == renderKey)
+            {
+                SetWarbandBody(cached.Panel);
                 return;
             }
 
@@ -807,6 +1331,7 @@ namespace LuguanWang.Ui.Match
             close.MouseLeftButtonUp += (s, e) =>
             {
                 _selectedWarbandPlayerId = 0;
+                _hoverWarbandPlayerId = 0;
                 _warband.SetBody(null);
                 e.Handled = true;
             };
@@ -815,10 +1340,13 @@ namespace LuguanWang.Ui.Match
             panel.Children.Add(header);
 
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            bool hasBoard = m.LastBoards.TryGetValue(player.PlayerId, out var board) && board.Count > 0;
+            bool hasBoard = TryGetPlayerBoard(m, player.PlayerId, out var board);
             if (hasBoard)
             {
-                foreach (MinionInfo mn in board.OrderBy(x => x.Position).Take(7))
+                var visibleBoard = board.OrderBy(x => x.Position).ToList();
+                if (!visibleBoard.Any(x => x.Deity)) visibleBoard = visibleBoard.Take(7).ToList();
+                else if (visibleBoard.Count > 8) visibleBoard = visibleBoard.Take(8).ToList();
+                foreach (MinionInfo mn in visibleBoard)
                 {
                     Card card = Resolve(mn.CardId);
                     if (card == null) continue;
@@ -828,10 +1356,16 @@ namespace LuguanWang.Ui.Match
                         ToolTip = MinionHover.Build(mn, _store)
                     };
                     ToolTipService.SetInitialShowDelay(tile, 200);
+                    tile.PreviewMouseLeftButtonDown += (_,e) =>
+                    {
+                        if (!TrackingTargets.Active) return;
+                        CodexSettings.ToggleTracking(CombatLog.PrintedId(mn.CardId));
+                        e.Handled=true;
+                    };
                     ToolTipService.SetShowDuration(tile, 20000);
                     row.Children.Add(tile);
                     Dispatcher.CurrentDispatcher.BeginInvoke(
-                        new Action(tile.Load), DispatcherPriority.Background);
+                        new Action(tile.Load), DispatcherPriority.Render);
                 }
             }
             if (row.Children.Count == 0)
@@ -844,37 +1378,18 @@ namespace LuguanWang.Ui.Match
                     Margin = new Thickness(4, 3, 4, 3)
                 });
             panel.Children.Add(row);
-            _warband.SetBody(panel);
+            _warbandPanelCache[player.PlayerId] = (renderKey, panel);
+            SetWarbandBody(panel);
         }
 
-        /// <summary>The local player's place, and the tavern tier it rides on.</summary>
-        private void RebuildScore(MatchState m)
+        private string WarbandRenderKey(MatchState m, int playerId)
         {
-            PlayerInfo me = m?.Players.FirstOrDefault(p => p.Local);
-            if (m is not { Live: true } || me == null)
-            {
-                _score.SetBody(null);
-                return;
-            }
-            var col = new StackPanel();
-            col.Children.Add(new TextBlock
-            {
-                Text = me.Place > 0 ? "第 " + me.Place + " 名" : "名次 —",
-                FontSize = 16,
-                FontWeight = FontWeights.Bold,
-                FontFamily = Skin.Face,
-                Foreground = Skin.Accent
-            });
-            if (me.Tier > 0)
-                col.Children.Add(new TextBlock
-                {
-                    Text = "酒馆 " + me.Tier + " 级",
-                    FontSize = 10,
-                    FontFamily = Skin.Face,
-                    Foreground = Skin.Muted,
-                    Margin = new Thickness(0, 1, 0, 0)
-                });
-            _score.SetBody(col);
+            if (!TryGetPlayerBoard(m, playerId, out var board)) return playerId + ":empty";
+            return playerId + ":" + string.Join(";", board.OrderBy(minion => minion.Position).Select(minion =>
+                minion.CardId + "," + minion.Attack + "," + minion.Health + "," + minion.Golden + "," + minion.Deity + "," + minion.DeityProgress + ","
+                + string.Join("+", minion.Keywords) + ","
+                + string.Join("+", minion.Buffs.Select(buff => buff.CardId + "/" + buff.SourceCardId
+                    + "/" + buff.Attack + "/" + buff.Health))));
         }
 
         /// <summary>The counters, one chip each, only when the game has a number on them. The three
@@ -882,70 +1397,179 @@ namespace LuguanWang.Ui.Match
         private void RebuildStats(MatchState m)
         {
             var row = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 580 };
+            if (CodexSettings.ShowDisconnect && m?.Spectating != true)
+            {
+                bool ready = _disconnectLabel == ReconnectGuard.Ready;
+                var button = Chip(ready ? ReconnectGuard.Ready : $"一键拔线 · {_disconnectLabel}",
+                    ready ? DisconnectHearthstone : null);
+                button.BorderBrush = ready ? Skin.Accent : Skin.LineSoft;
+                if (button.Child is TextBlock title)
+                {
+                    title.FontWeight = FontWeights.SemiBold;
+                    title.Foreground = ready ? Skin.Accent : Skin.Muted;
+                }
+                row.Children.Add(button);
+            }
+            // The three fixed information buttons share one width.  Measuring their
+            // longest label first keeps the row stable when the turn or gold changes.
+            var infoButtons = new List<Border>();
             if (m is { Live: true } live)
             {
                 if (live.Turn > 0)
-                    row.Children.Add(Chip($"第 {live.Turn} 回合 · {(live.Combat ? "战斗" : "招募")} · {(live.Duos ? "双打" : "单打")}", null));
+                    infoButtons.Add(Chip($"第 {live.Turn} 回合 · {(live.Combat ? "战斗" : "招募")} · {(live.Duos ? "双打" : "单打")}", null));
                 if (live.Gold > 0)
-                    row.Children.Add(Chip(live.Gold + "/" + (live.MaxGold > 0 ? live.MaxGold : 10) + " 金", null));
+                    infoButtons.Add(Chip(live.Gold + "/" + (live.MaxGold > 0 ? live.MaxGold : 10) + " 金", null));
             }
-            row.Children.Add(Chip("我的战绩", () => SettingsWindow.ShowFor(_panel, "history")));
-            // Keep the only disconnect control at the far right of the bottom-right block.
-            row.Children.Add(Chip(_disconnectLabel, DisconnectHearthstone));
+            infoButtons.Add(Chip("我的战绩", () => SettingsWindow.ShowFor(_panel, "history")));
+            // Reserve one stable width for the three right hand buttons.  A fixed width avoids
+            // the row moving every time the turn text changes from 9 to 10 or the gold counter
+            // appears after the first recruit tick.
+            const double infoWidth = 148;
+            foreach (var button in infoButtons)
+            {
+                button.Width = infoWidth;
+                row.Children.Add(button);
+            }
+            if (m is { Live: true } current && current.Available.Count > 0)
+                row.Children.Add(BuildAvailableTribes(current.Available));
             _stats.SetBody(row);
         }
 
-        /// <summary>Drop one established TCP connection owned by the Hearthstone process. The
-        /// operation runs off the WPF thread because the native TCP table can briefly block while
-        /// the game is changing connections. It never disables an adapter or touches other apps.</summary>
+        private static Border BuildAvailableTribes(IEnumerable<string> available)
+        {
+            var strip = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(2, 0, 0, 0)
+            };
+            var names = new List<string>();
+            foreach (string key in available.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var icon = Tribes.Icon(key);
+                if (icon == null) continue;
+                names.Add(Tribes.Name(key));
+                strip.Children.Add(new Border
+                {
+                    Width = 22,
+                    Height = 22,
+                    Margin = new Thickness(1, 0, 1, 0),
+                    CornerRadius = new CornerRadius(11),
+                    BorderBrush = Skin.Alpha(Skin.Gold, 0x88),
+                    BorderThickness = new Thickness(1),
+                    Background = Skin.SurfaceRaised,
+                    ToolTip = Tribes.Name(key),
+                    Child = new Ellipse { Fill = icon, Margin = new Thickness(2) }
+                });
+            }
+            if (strip.Children.Count == 0) return new Border { Visibility = Visibility.Collapsed };
+            return new Border
+            {
+                Background = Skin.Alpha(Skin.Gold, 0x12),
+                BorderBrush = Skin.LineSoft,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(3, 1, 3, 1),
+                ToolTip = "本局可用种族：" + string.Join("、", names),
+                Child = strip
+            };
+        }
+
+        private void OnDisconnectVisibilityChanged()
+        {
+            if (!CodexSettings.ShowDisconnect) _reconnect.CancelPending();
+            RebuildStats(_currentMatch);
+        }
+
+        private MatchSample CurrentSample()
+        {
+            var sample = _watcher?.Latest;
+            if (sample == null || _game == IntPtr.Zero || Native.GetWindowThreadProcessId(_game, out uint pid) == 0 ||
+                pid != sample.Client) return null;
+            return _watcher.ClientHung || Native.IsHungAppWindow(_game) ? sample with { Blocked = "炉石无响应" } : sample;
+        }
+
+        private void RefreshDisconnect()
+        {
+            if (_disposed || _watcher == null) return;
+            // Probe the window independently: the reader stops publishing samples while hung.
+            bool hung = _game != IntPtr.Zero && Native.IsHungAppWindow(_game);
+            _watcher.ClientHung = hung;
+            var sample = CurrentSample();
+            long now = Environment.TickCount64;
+            string label = _reconnect.Label(sample, now);
+            if (hung) label = "炉石无响应";
+            bool pause = hung || _reconnect.Recovering(now);
+            if (pause != _watcher.ReducedLoad)
+            {
+                _watcher.ReducedLoad = pause;
+                _prediction.Update(pause ? null : _currentMatch);
+                if (!pause) WarmWarbandArt(_currentMatch);
+            }
+            if (label == _disconnectLabel) return;
+            if (label is "炉石无响应" or "重连未恢复" or "已恢复对局" or "状态变化，已取消" or "已淘汰" or "对局已结束")
+                Diag.Log.Write("hearthstone reconnect: " + label);
+            Diag.Log.Write("disconnect control: " + label + (sample == null
+                ? " sample=missing"
+                : $" turn={sample.Turn} logTurn={sample.LogTurn} game={sample.Game} scene={sample.Scene} client={sample.Client} blocked={sample.Blocked ?? "none"}"));
+            if (label == "重连未恢复")
+                _tray?.ShowBalloonTip(4000, "重连未恢复", "暂未读到新的对局，请勿重复拔线。若炉石持续无响应，请重启炉石。",
+                    System.Windows.Forms.ToolTipIcon.Warning);
+            _disconnectLabel = label;
+            RebuildStats(_currentMatch);
+        }
+
         private async void DisconnectHearthstone()
         {
-            if (Interlocked.Exchange(ref _disconnecting, 1) != 0) return;
+            if (_disposed || _currentMatch?.Spectating == true || !CodexSettings.ShowDisconnect || Demo || UseFake || _watcher == null || Interlocked.Exchange(ref _disconnecting, 1) != 0) return;
             try
             {
-                LuguanWang.Diag.Log.Write("hearthstone disconnect: button clicked");
-                _disconnectLabel = "拔线中…";
-                _tray?.ShowBalloonTip(1500, "炉管王", "拔线中…", System.Windows.Forms.ToolTipIcon.Info);
-                if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
-                // HDT waits briefly before deleting the TCP row so the current game action can
-                // settle; keep the same timing for the in-game button.
-                await Task.Delay(TimeSpan.FromSeconds(DisconnectDelaySeconds));
-                HearthstoneDisconnect.Result result;
-                try
+                var first = CurrentSample();
+                if (!_reconnect.Begin(first, Environment.TickCount64))
                 {
-                    // Prefer the in-client endpoint. It can select the connection from the
-                    // actual Hearthstone PID without the desktop process racing a reconnect.
-                    string internalReply = await ReplayWatcher.InternalAsync("disconnect");
-                    if (internalReply.StartsWith("disconnected ", StringComparison.Ordinal))
-                        result = HearthstoneDisconnect.Result.Ok(internalReply.Substring("disconnected ".Length));
-                    else
-                        result = await Task.Run(() => HearthstoneDisconnect.Disconnect());
+                    Diag.Log.Write("hearthstone disconnect: click rejected before confirmation; " +
+                        (first == null ? "sample=missing" : $"turn={first.Turn} logTurn={first.LogTurn} blocked={first.Blocked ?? "none"}"));
+                    return;
                 }
-                catch (TimeoutException)
+                RefreshDisconnect();
+                // Read opening evidence during the existing confirmation interval.
+                _watcher.RequestFreshSample();
+                // Do not carry a click into a
+                // new round, a result screen or a client that has stopped responding.
+                await Task.Delay(1250);
+                var confirmed = CurrentSample();
+                if (_disposed || !_reconnect.Confirm(confirmed, Environment.TickCount64))
                 {
-                    // Older installs may not have the embedded plugin yet.
-                    result = await Task.Run(() => HearthstoneDisconnect.Disconnect());
+                    Diag.Log.Write("hearthstone disconnect: confirmation canceled; " +
+                        (confirmed == null ? "sample=missing" : $"turn={confirmed.Turn} logTurn={confirmed.LogTurn} blocked={confirmed.Blocked ?? "none"}"));
+                    return;
                 }
-                string text = result.Success
-                    ? "已断开炉石连接" + (string.IsNullOrEmpty(result.Message) ? "" : "（" + result.Message + "）")
-                    : result.Message;
-                _tray?.ShowBalloonTip(2500, result.Success ? "炉管王" : "拔线失败", text,
-                    result.Success ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Error);
-                LuguanWang.Diag.Log.Write(result.Success ? "hearthstone disconnect: " + text : "hearthstone disconnect failed: " + text);
-                ShowDisconnectResult(result.Success ? "已拔线" : "拔线失败");
-                if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
+                RefreshDisconnect();
+                // One external operation only. A late reply from a busy in-game
+                // plugin used to race the timeout fallback and cause a second request.
+                _watchPanel.BeginReconnect(_currentMatch);
+                var result = await Task.Run(() => HearthstoneDisconnect.Disconnect());
+                if (_disposed) return;
+                if (result.Success)
+                    Diag.Log.Write("hearthstone disconnect: external request completed; awaiting new match data");
+                else
+                {
+                    _watchPanel.CancelReconnect();
+                    _reconnect.Failed(Environment.TickCount64);
+                    Diag.Log.Write("hearthstone disconnect failed: " + result.Message);
+                    _tray?.ShowBalloonTip(2500, "拔线失败", result.Message, System.Windows.Forms.ToolTipIcon.Warning);
+                }
             }
-
             catch (Exception ex)
             {
-                _tray?.ShowBalloonTip(2500, "拔线失败", ex.Message, System.Windows.Forms.ToolTipIcon.Error);
-                LuguanWang.Diag.Log.Write("hearthstone disconnect exception: " + ex);
-                ShowDisconnectResult("拔线失败");
-                if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
+                _watchPanel.CancelReconnect();
+                _reconnect.Failed(Environment.TickCount64);
+                Diag.Log.Write("hearthstone disconnect exception: " + ex);
             }
             finally
             {
                 Interlocked.Exchange(ref _disconnecting, 0);
+                RefreshDisconnect();
             }
         }
 
@@ -1069,22 +1693,7 @@ namespace LuguanWang.Ui.Match
             _ => "M12 2 L20 12 L12 22 L4 12 Z"
         };
 
-        private void ShowDisconnectResult(string label)
-        {
-            _disconnectLabel = label;
-            _disconnectStatusTimer?.Stop();
-            _disconnectStatusTimer = new DispatcherTimer(DispatcherPriority.Background)
-                { Interval = TimeSpan.FromSeconds(3) };
-            _disconnectStatusTimer.Tick += (s, e) =>
-            {
-                _disconnectStatusTimer.Stop();
-                _disconnectLabel = "一键拔线";
-                if (_stats.HasBody) RebuildStats(_panel.CurrentMatch);
-            };
-            _disconnectStatusTimer.Start();
-        }
-
-        private static FrameworkElement Chip(string text, Action onClick)
+        private static Border Chip(string text, Action onClick)
         {
             var chip = new Border
             {
@@ -1102,21 +1711,101 @@ namespace LuguanWang.Ui.Match
                     FontSize = 11.5,
                     FontFamily = Skin.Face,
                     Foreground = Skin.Text,
-                    VerticalAlignment = VerticalAlignment.Center
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
                 }
             };
             if (onClick != null)
-                chip.MouseLeftButtonUp += (s, e) => { e.Handled = true; onClick(); };
+            {
+                Point start = default;
+                chip.MouseLeftButtonDown += (_, e) =>
+                {
+                    start = e.GetPosition(chip);
+                    chip.CaptureMouse();
+                    e.Handled = true;
+                };
+                chip.MouseMove += (_, e) =>
+                {
+                    if (!chip.IsMouseCaptured) return;
+                    var delta = e.GetPosition(chip) - start;
+                    if (Math.Abs(delta.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+                        Math.Abs(delta.Y) >= SystemParameters.MinimumVerticalDragDistance)
+                        chip.ReleaseMouseCapture();
+                };
+                chip.MouseLeftButtonUp += (_, e) =>
+                {
+                    if (!chip.IsMouseCaptured) return;
+                    chip.ReleaseMouseCapture();
+                    e.Handled = true;
+                    if (chip.IsVisible && chip.IsMouseOver) onClick();
+                };
+            }
             return chip;
+        }
+
+        internal static FrameworkElement BuildHistoryPill() => FoldedBadge("战绩","M4,27 H31 M8,22 V16 M17,22 V10 M26,22 V4");
+        internal static FrameworkElement FoldedBadge(string label,string path)
+        {
+            var icon = new Path
+            {
+                Data = Geometry.Parse(path),
+                Stroke = Skin.Accent,
+                StrokeThickness = 3.5,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            return BuildEntryBadge(label, icon);
+        }
+
+        private static FrameworkElement BuildEntryBadge(string label, FrameworkElement icon)
+        {
+            var rim = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            rim.GradientStops.Add(new GradientStop(Color.FromRgb(0xF3, 0xDC, 0xAB), 0));
+            rim.GradientStops.Add(new GradientStop(Color.FromRgb(0x94, 0x71, 0x42), 0.54));
+            rim.GradientStops.Add(new GradientStop(Color.FromRgb(0xD9, 0xB7, 0x78), 1));
+            var frame = new Border
+            {
+                Width = 48, Height = 46, CornerRadius = new CornerRadius(11),
+                BorderBrush = rim, BorderThickness = new Thickness(1), Padding = new Thickness(2),
+                Background = new LinearGradientBrush(Color.FromArgb(0xF2, 0x32, 0x2B, 0x24),
+                    Color.FromArgb(0xEE, 0x13, 0x15, 0x1C), 90),
+                Child = new Border
+                {
+                    CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+                    BorderBrush = Skin.Alpha(Skin.Gold, 0x38), Child = icon
+                }
+            };
+            var badge = new StackPanel { Width = 52 };
+            badge.Children.Add(frame);
+            badge.Children.Add(new TextBlock
+            {
+                Text = label, FontFamily = Skin.Face, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                Foreground = Skin.Accent, HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 3, 0, 0)
+            });
+            var pill = BuildPillBadge(badge);
+            System.Windows.Automation.AutomationProperties.SetName(pill, "展开"+label);
+            return pill;
         }
 
         private FrameworkElement BuildPill()
         {
-            // The plugin's own emblem, no plate, no rim: the badge itself is the button. A soft
-            // dark shadow keeps it readable over any game backdrop — bright art under it cannot
-            // wash the edges out.
-            var logo = Skin.Logo(51);
-            logo.Effect = new System.Windows.Media.Effects.DropShadowEffect
+            var logo = Skin.Logo(32);
+            logo.Width = 32;
+            logo.Height = 32;
+            logo.Stretch = Stretch.Uniform;
+            var badge = BuildEntryBadge("图鉴", logo);
+            System.Windows.Automation.AutomationProperties.SetName(badge, "展开图鉴");
+            return badge;
+        }
+
+        private static Border BuildPillBadge(FrameworkElement icon)
+        {
+            icon.Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
                 Color = Colors.Black,
                 BlurRadius = 7,
@@ -1128,26 +1817,21 @@ namespace LuguanWang.Ui.Match
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 Padding = new Thickness(1),   // the shadow's blur must not be clipped by the window edge
-                Child = logo
-            };   // the click rides the window's ClickAction — press-up clicks, press-move drags
+                Child = icon
+            };
         }
 
-        /// <summary>The pill's contract: fold, unfold. With a tab or a card to show, it expands
-        /// and navigates; with nothing given it toggles — the same click that expanded the codex
-        /// folds it back over the board. Unfolding is the pill growing into the codex: the pill
-        /// steps aside and the panel takes the spot, its top edge at the pill's own top; folding
-        /// shrinks it back to the two-character button.</summary>
+        // The pill stays in place while the codex opens alongside it.
         private void OpenCodex(string tab = null, string detail = null, bool tribe = false)
         {
-            if (_codex.IsVisible && tab == null && detail == null)
+            if (_pill.Expanded && tab == null && detail == null)
             {
                 CloseCodex();
                 return;
             }
 
-            if (_rectValid) _codex.PinTo(_rectX, _rectY, _rectW, _rectH, PillRect(), coverPill: true);
-            if (!_codex.IsVisible) _codex.Show();
-            if (_pill.IsVisible) _pill.Hide();   // the button has become the codex
+            if (!_pill.Expanded) _pill.SetDetails(_panel);
+            if (!_socialHidden && !_pill.IsVisible) _pill.Show();
             try
             {
                 if (tab != null) _panel.ShowTab(tab);
@@ -1157,12 +1841,72 @@ namespace LuguanWang.Ui.Match
             catch { }
         }
 
-        /// <summary>Folds the codex back into the pill — however it was dismissed (收起 in the
-        /// header, Escape, a pill or tray toggle). The button returns where the panel stood.</summary>
         private void CloseCodex()
         {
-            _codex.Hide();
-            if (!_pill.IsVisible) _pill.Show();
+            _panel.HideGhost();
+            _pill.SetDetails(null);
+        }
+
+        private bool IsFixedHudButton(HudBlockWindow block) =>
+            block == _history || block == _tracking || block == _pill || block == _watchPanel.Window ||
+            block == _stats || block == _prediction.Window;
+
+        private void CloseOtherDrawers(HudBlockWindow opening)
+        {
+            if (!CodexSettings.FixedHudLayout) return;
+            if (opening != _history && !_historyCollapsed) SetHistoryCollapsed(true);
+            if (opening != _tracking && _picker) Picker(false);
+            if (opening != _pill && _pill.Expanded) CloseCodex();
+            if (opening != _watchPanel.Window && _watchPanel.Window.Expanded) _watchPanel.CollapseFixed();
+        }
+
+        internal static (Point History, Point Lineup, Point Book) FixedPositions(
+            double width, double height, Size history, Size lineup, Size book)
+        {
+            double right = width - 8;
+            double bookX = Math.Max(8, right - book.Width);
+            return (new Point(8, Math.Max(8, (height - history.Height) / 2)),
+                new Point(Math.Max(8, bookX - 8 - lineup.Width), 8), new Point(bookX, 8));
+        }
+
+        private void PlaceFixedHudButtons(double gx, double gy, double gw, double gh)
+        {
+            // Also reconcile panels that were already open when switching from free layout.
+            var open = new[] { _pill, _tracking, _history, _watchPanel.Window }
+                .FirstOrDefault(b => b.HasBody && b.Expanded);
+            if (open != null) CloseOtherDrawers(open);
+            Size Measure(HudBlockWindow b) => b.HasBody ? b.MeasureButton() : new Size();
+            var history = Measure(_history);
+            var lineup = Measure(_tracking);
+            var book = Measure(_pill);
+            var pos = FixedPositions(gw, gh, history, lineup, book);
+            var rowHeight = Math.Max(lineup.Height, book.Height);
+            void Pin(HudBlockWindow block, Point point)
+            {
+                if (!block.HasBody) return;
+                block.FixedRowHeight = rowHeight;
+                block.FixedSlot = point;
+                block.Place(gx, gy, gw, gh);
+                if (!block.IsVisible) block.Show();
+            }
+            Pin(_history, pos.History);
+            Pin(_tracking, pos.Lineup);
+            Pin(_pill, pos.Book);
+            var stats = Measure(_stats);
+            var watch = Measure(_watchPanel.Window);
+            var prediction = Measure(_prediction.Window);
+            Pin(_stats, new Point(8, 8));
+            double watchX = pos.Lineup.X - watch.Width - 8;
+            double left = stats.Width + 16;
+            double limit = watchX - prediction.Width - 8;
+            if (watchX >= left) Pin(_watchPanel.Window, new Point(watchX, 8));
+            else Pin(_watchPanel.Window, new Point(8, 16 + stats.Height));
+            if (limit >= left)
+                Pin(_prediction.Window, new Point(Math.Clamp((gw - prediction.Width) / 2, left, limit), 8));
+            else
+                Pin(_prediction.Window, new Point(Math.Max(8, (gw - prediction.Width) / 2),
+                    16 + Math.Max(rowHeight, Math.Max(stats.Height, watch.Height)) +
+                    (watchX < left ? stats.Height + 8 : 0)));
         }
 
         /// <summary>The snapshot card behind an id read out of the client — the same suffix-strip
@@ -1188,33 +1932,49 @@ namespace LuguanWang.Ui.Match
         /// </summary>
         private void Follow()
         {
+            if (!CodexSettings.FixedHudLayout || (!Demo && _locator.Current == IntPtr.Zero))
+                foreach (var block in _blocks) block.FixedSlot = null;
             if (Demo)
             {
+                _dock.GameArea = default;
                 // No game to follow: the desktop's work area plays the game's client rect, so the
                 // four seats still land where they would in a match.
                 var wa = SystemParameters.WorkArea;
                 _rectX = wa.Left; _rectY = wa.Top; _rectW = wa.Width; _rectH = wa.Height;
                 _rectValid = true;
+                if (WatchDemo) _watchPanel.Follow(wa,true,VisualTreeHelper.GetDpi(_watchPanel.Window).DpiScaleX);
                 foreach (HudBlockWindow b in _blocks)
                 {
-                    if (b == _pill && _codex.IsVisible) continue;   // expanded: the codex IS the pill
                     if (!b.HasBody) continue;
-                    b.Place(wa.Left, wa.Top, wa.Width, wa.Height);
+                    if (CodexSettings.FixedHudLayout && IsFixedHudButton(b)) continue;
+                    if (!_heroBadges.Contains(b)) b.Place(wa.Left, wa.Top, wa.Width, wa.Height);
                     if (!b.IsVisible) b.Show();
                 }
-                if (_codex.IsVisible && _rectValid)
-                    _codex.PinTo(_rectX, _rectY, _rectW, _rectH, PillRect(), coverPill: true);
+                if (CodexSettings.FixedHudLayout) PlaceFixedHudButtons(wa.Left, wa.Top, wa.Width, wa.Height);
+                PlaceHeroBadges(wa.Left, wa.Top, wa.Width, wa.Height);
+                UpdateHoveredWarband();
+
                 return;
             }
 
             _game = _locator.Current;
-            if (_game == IntPtr.Zero)
+            RefreshDisconnect();
+            if (_watcher?.SocialUiOpen == true && _game != IntPtr.Zero)
             {
+                HideForSocial();
+                return;
+            }
+            if (_game == IntPtr.Zero || Native.IsIconic(_game) || !Native.IsWindowVisible(_game))
+            {
+                _rectValid = false;
+                _watchPanel.Follow(Rect.Empty,false);
+                _dock.GameArea = default;
+                _shopGlow.Hide();
                 if (Idle)
                 {
                     // 非对局模式: no game — the desktop's work area plays the game's client rect
                     // for the 图鉴 pill alone, so the codex is reachable before a match starts.
-                    // The match blocks (heroes/score/stats) have nothing to say out here and hide.
+                    // The match blocks (heroes/stats) have nothing to say out here and hide.
                     var wa = SystemParameters.WorkArea;
                     _rectX = wa.Left; _rectY = wa.Top; _rectW = wa.Width; _rectH = wa.Height;
                     _rectValid = true;
@@ -1222,13 +1982,12 @@ namespace LuguanWang.Ui.Match
                     {
                         if (b == _pill)
                         {
-                            if (_codex.IsVisible) continue;   // expanded: the codex IS the pill
                             b.Place(wa.Left, wa.Top, wa.Width, wa.Height);
                             if (!b.IsVisible) b.Show();
                         }
                         else if (b.IsVisible) b.Hide();
                     }
-                    if (_codex.IsVisible) _codex.PinTo(_rectX, _rectY, _rectW, _rectH, PillRect(), coverPill: true);
+
                     if (!_idleLogged && _pill.IsVisible)
                     {
                         _idleLogged = true;
@@ -1239,15 +1998,16 @@ namespace LuguanWang.Ui.Match
                 }
 
                 foreach (HudBlockWindow b in _blocks) if (b.IsVisible) b.Hide();
-                if (_codex.IsVisible) _codex.Hide();
+
                 _lostForegroundAt = DateTime.MinValue;
                 return;
             }
-            if (!Native.GetClientRect(_game, out var rc)) return;
+            if (!Native.GetClientRect(_game, out var rc)) { _watchPanel.Follow(Rect.Empty,false); _rectValid = false; _shopGlow.Hide(); return; }
 
             var origin = new Native.POINT();
-            if (!Native.ClientToScreen(_game, ref origin)) return;
+            if (!Native.ClientToScreen(_game, ref origin)) { _rectValid = false; _shopGlow.Hide(); return; }
 
+            _dock.GameArea = new(origin.X, origin.Y, rc.Right - rc.Left, rc.Bottom - rc.Top);
             uint dpi = Native.GetDpiForWindow(_game);
             double scale = dpi > 0 ? dpi / 96.0 : 1.0;
             double gx = origin.X / scale, gy = origin.Y / scale;
@@ -1256,56 +2016,53 @@ namespace LuguanWang.Ui.Match
             _rectX = gx; _rectY = gy; _rectW = gw; _rectH = gh;
             _rectValid = true;
 
+
             IntPtr fg = Native.GetForegroundWindow();
             // Hearthstone often puts focus on a child/render window rather than the top-level
             // handle selected by GameLocator. Compare process ids as well, otherwise the HUD
             // disappears even while the game is visibly in front.
-            bool gameForeground = fg == _game;
-            if (!gameForeground && fg != IntPtr.Zero && _game != IntPtr.Zero)
-            {
-                Native.GetWindowThreadProcessId(fg, out uint fgPid);
-                Native.GetWindowThreadProcessId(_game, out uint gamePid);
-                gameForeground = fgPid != 0 && fgPid == gamePid;
-            }
-            bool ours = gameForeground || fg == _codex.Handle || _blocks.Any(b => fg == b.Handle);
+            bool gameForeground = GameIsForeground();
+            bool ours = _watchPanel.Picking || gameForeground ||
+                _blocks.Any(b => fg == b.Handle) || GameLocator.Uncovered(_game,fg);
+            _watchPanel.Follow(new Rect(gx,gy,gw,gh),ours,scale);
 
+            bool showShop = ours && !_pill.Expanded && _watcher?.ReducedLoad != true;
+            _shopGlow.Update(showShop ? _watcher?.TrackingState : null, gx, gy, gw, gh);
             if (!ours)
             {
                 if (_lostForegroundAt == DateTime.MinValue) _lostForegroundAt = DateTime.UtcNow;
                 if (DateTime.UtcNow - _lostForegroundAt > TimeSpan.FromMilliseconds(800))
                 {
                     foreach (HudBlockWindow b in _blocks) if (b.IsVisible) b.Hide();
-                    if (_codex.IsVisible) _codex.Hide();
+
                     return;
                 }
             }
             else
             {
                 _lostForegroundAt = DateTime.MinValue;
+
             }
 
             foreach (HudBlockWindow b in _blocks)
             {
-                if (b == _pill && _codex.IsVisible) continue;   // expanded: the codex IS the pill
                 if (!b.HasBody) continue;
-                b.Place(gx, gy, gw, gh);
+                if (CodexSettings.FixedHudLayout && IsFixedHudButton(b)) continue;
+                if (!_heroBadges.Contains(b)) b.Place(gx, gy, gw, gh);
                 if (!b.IsVisible) b.Show();
             }
+            if (CodexSettings.FixedHudLayout) PlaceFixedHudButtons(gx, gy, gw, gh);
+            PlaceHeroBadges(gx, gy, gw, gh);
+            UpdateHoveredWarband();
 
-            // The expanded codex rides the same rect: a game resize re-fits it every tick.
-            if (_codex.IsVisible && _rectValid)
-                _codex.PinTo(_rectX, _rectY, _rectW, _rectH, PillRect(), coverPill: true);
+
 
             if (DateTime.UtcNow >= _nextTopmost)
             {
                 _nextTopmost = DateTime.UtcNow.AddSeconds(2);
-                // Codex first, pill last: among topmost windows the last assert wins, and the pill
-                // must stay clickable above the expanded codex's corner.
-                if (_codex.IsVisible && _codex.Handle != IntPtr.Zero)
-                    Native.SetWindowPos(_codex.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
-                        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+                // Reassert only visible windows. SWP_SHOWWINDOW would resurrect the folded badge.
                 foreach (HudBlockWindow b in _blocks)
-                    if (b.Handle != IntPtr.Zero && b.HasBody)
+                    if (b.IsVisible && b.Handle != IntPtr.Zero && b.HasBody)
                         Native.SetWindowPos(b.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
                             Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
             }

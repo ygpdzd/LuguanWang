@@ -89,7 +89,7 @@ namespace LuguanWang.Ui.Codex
             }
             catch (OperationCanceledException) { }
             catch (Exception) { /* a thumb that cannot load keeps its paper */ }
-            finally { _cancel = null; }
+            finally { if (_cancel?.Token == token) _cancel = null; }
         }
 
         /// <summary>Scales the bitmap to cover the box and centres it, so whatever the source's
@@ -135,8 +135,7 @@ namespace LuguanWang.Ui.Codex
         /// cached picture, which also re-runs the centred cover fit for the new aspect.</summary>
         public void Refresh()
         {
-            Unload();
-            Load();
+            if (_card != null) LoadCore();
         }
     }
 }

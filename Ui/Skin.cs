@@ -26,6 +26,20 @@ namespace LuguanWang.Ui
         public static readonly Brush Text = Frozen(new SolidColorBrush(TextTone));
         public static readonly Brush Muted = Frozen(new SolidColorBrush(Dim));
         public static readonly Brush Accent = Frozen(new SolidColorBrush(GoldHot));
+        public static readonly Brush Gain = B(Color.FromRgb(115, 228, 166));
+        public static readonly Brush Loss = B(Color.FromRgb(255, 137, 130));
+        public static readonly Brush HudSurface = B(Color.FromArgb(230, 17, 21, 28));
+
+        public static Border Choice(string text, bool active, System.Action click)
+        {
+            var chip = new Border { Background = active ? Alpha(Gold, 0x34) : SurfaceRaised,
+                CornerRadius = new CornerRadius(8), Padding = new Thickness(11, 6, 11, 6),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Child = Label(text, 12, active ? Accent : Muted) };
+            chip.MouseLeftButtonUp += (_, e) => { e.Handled = true; click(); };
+            return chip;
+        }
+
         public static readonly Brush Line = Frozen(new SolidColorBrush(Color.FromArgb(0x35, 0xC1, 0xC7, 0xD0)));
         public static readonly Brush LineSoft = Frozen(new SolidColorBrush(Color.FromArgb(0x1A, 0xC1, 0xC7, 0xD0)));
         public static readonly Brush Canvas = B(Color.FromRgb(0x10, 0x13, 0x19));
